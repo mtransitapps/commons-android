@@ -1,36 +1,62 @@
 package org.mtransit.android.commons.provider.news.twitter
 
+import android.content.Context
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.mtransit.android.commons.ColorUtils
+import org.mtransit.android.commons.MTLogK
+import org.mtransit.android.commons.R
+import org.mtransit.android.commons.provider.agency.AgencyUtils
 import org.mtransit.android.commons.provider.news.NewsConfig
 
 @Serializable
 data class TwitterNewsConfig(
     @SerialName("color")
-    override val color: String?,
+    override val defaultColor: String?,
     @SerialName("screen_names")
-    val screenNames: List<String>,
+    val userNames: List<String>,
     @SerialName("screen_names_id")
-    val screenNamesId: List<String>,
+    val userNamesId: List<String>,
     @SerialName("screen_names_lang")
-    val screenNamesLang: List<String>,
+    val userNamesLang: List<String>,
     @SerialName("screen_names_colors")
-    val screenNamesColors: List<String>,
+    val userNamesColors: List<String>,
     @SerialName("screen_names_target")
-    val screenNamesTarget: List<String>,
+    val userNamesTarget: List<String>,
     @SerialName("screen_names_severity")
-    val screenNamesSeverity: List<Int>,
+    val userNamesSeverity: List<Int>,
     @SerialName("screen_names_noteworthy")
-    val screenNamesNoteworthy: List<Long>,
+    val userNamesNoteworthy: List<Long>,
     @SerialName("default_severity")
     override val defaultSeverity: Int,
     @SerialName("default_noteworthy")
     override val defaultNoteworthy: Long,
 ) : NewsConfig {
-    override val feedsId = screenNames
-    override val feedsLang = screenNamesLang
-    override val feedsColors = screenNamesColors
-    override val feedsTarget = screenNamesTarget
-    override val feedsSeverity = screenNamesSeverity
-    override val feedsNoteworthy = screenNamesNoteworthy
+    companion object {
+        @JvmStatic
+        fun Context.fromResources() = TwitterNewsConfig(
+            defaultColor = resources.getString(R.string.twitter_color).takeIf { it.isNotBlank() }
+                ?: AgencyUtils.getAgencyColor(this)
+                ?: ColorUtils.BLACK
+                    .also {
+                        MTLogK.w(this@Companion, "No color found for '$it'! (used fallback)")
+                    },
+            userNames = resources.getStringArray(R.array.twitter_screen_names).toList(),
+            userNamesId = resources.getStringArray(R.array.twitter_screen_names_id).toList(),
+            userNamesLang = resources.getStringArray(R.array.twitter_screen_names_lang).toList(),
+            userNamesColors = resources.getStringArray(R.array.twitter_screen_names_colors).toList(),
+            userNamesTarget = resources.getStringArray(R.array.twitter_screen_names_target).toList(),
+            userNamesSeverity = resources.getIntArray(R.array.twitter_screen_names_severity).toList(),
+            userNamesNoteworthy = resources.getStringArray(R.array.twitter_screen_names_noteworthy).map { it.toLong() },
+            defaultSeverity = resources.getInteger(R.integer.news_provider_severity_info_agency),
+            defaultNoteworthy = resources.getString(R.string.news_provider_noteworthy_warning).toLong(),
+        )
+    }
+
+    override val feedsId = userNames
+    override val feedsLang = userNamesLang
+    override val feedsColors = userNamesColors
+    override val feedsTarget = userNamesTarget
+    override val feedsSeverity = userNamesSeverity
+    override val feedsNoteworthy = userNamesNoteworthy
 }

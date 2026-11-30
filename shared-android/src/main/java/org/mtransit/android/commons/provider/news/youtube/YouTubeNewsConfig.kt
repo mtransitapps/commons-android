@@ -7,7 +7,7 @@ import org.mtransit.android.commons.provider.news.NewsConfig
 @Serializable
 data class YouTubeNewsConfig(
     @SerialName("color")
-    override val color: String?,
+    override val defaultColor: String?,
     @SerialName("channels_username")
     val channelsUsername: List<String>,
     @SerialName("channels_id")

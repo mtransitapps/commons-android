@@ -83,21 +83,21 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 	}
 
 	@Nullable
-	private volatile RssNewsConfig importedRssConfig = null;
+	private volatile RssNewsConfig rssNewsConfig = null;
 
 	@Override
 	protected void configureNewsConfig(@NonNull ProviderConfig config) {
-		importedRssConfig = RssNewsConfig.fromProviderConfig(config);
+		rssNewsConfig = RssNewsConfig.fromProviderConfig(config);
 	}
 
 	@NonNull
 	private RssNewsConfig getConfig() {
-		final RssNewsConfig importedRssConfig = this.importedRssConfig;
-		if (importedRssConfig != null) {
-			return importedRssConfig;
+		final RssNewsConfig rssNewsConfig = this.rssNewsConfig;
+		if (rssNewsConfig != null) {
+			return rssNewsConfig;
 		}
 		final RssNewsConfig newConfig = RssNewsConfig.fromResources(requireContextCompat());
-		this.importedRssConfig = newConfig;
+		this.rssNewsConfig = newConfig;
 		return newConfig;
 	}
 
@@ -107,13 +107,14 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 		final ProviderConfig imported = getImportedProviderConfig();
 		if (imported != null) return imported;
 		final RssNewsConfig config = getConfig();
-		final String target = config.getDefaultTarget();
+		final String target = RssNewProviderUtils.getDefaultTargetAuthority(requireContextCompat(), null); // default target for all feeds
 		if (target == null) {
 			MTLog.w(this, "No default target UUID for '%s'!", getAuthority());
 		}
-		return config.toProviderConfig(
+		return RssNewsConfig.toProviderConfig(
+				config,
 				getAuthority(),
-				target == null ? StringUtils.EMPTY : target
+				target != null ? target : StringUtils.EMPTY
 		);
 	}
 
@@ -399,7 +400,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 		try {
 			MTLog.i(this, "Loading from '%s'...", urlString);
 			final RssNewsConfig config = getConfig();
-			final String target = config.getTargetOrNull(i);
+			final String target = config.getTargetOrDefault(i, () -> RssNewProviderUtils.getDefaultTargetAuthority(context, getImportedProviderConfig()));
 			if (target == null) {
 				MTLog.w(this, "SKIP loading '%s': no target UUID!", urlString);
 				return null;

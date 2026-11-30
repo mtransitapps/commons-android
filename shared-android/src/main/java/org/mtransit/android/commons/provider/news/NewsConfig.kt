@@ -1,7 +1,10 @@
 package org.mtransit.android.commons.provider.news
 
+import org.mtransit.android.commons.ColorUtils
+import org.mtransit.android.commons.MTLogK
+
 interface NewsConfig {
-    val color: String?
+    val defaultColor: String?
     val defaultSeverity: Int
     val defaultNoteworthy: Long
 
@@ -11,4 +14,22 @@ interface NewsConfig {
     val feedsTarget: List<String>
     val feedsSeverity: List<Int>
     val feedsNoteworthy: List<Long>
+
+    /**
+     * @return null means invalid (skipped) feed, empty means all allowed (main app)
+     */
+    fun getTargetOrDefault(i: Int, getDefaultTarget: () -> String?) = feedsTarget.getOrNull(i)?.takeIf { it.isNotBlank() }
+        ?: getDefaultTarget()
+
+    fun getFeedsColors(i: Int) = feedsColors.getOrNull(i)
+        ?: defaultColor
+        ?: ColorUtils.BLACK.also {
+            MTLogK.w(this, "No color found for feed #$i! (used fallback)")
+        }
+
+    fun getFeedsSeverity(i: Int) = feedsSeverity.getOrNull(i)
+        ?: defaultSeverity
+
+    fun getFeedsNoteworthy(i: Int) = feedsNoteworthy.getOrNull(i)
+        ?: defaultNoteworthy
 }

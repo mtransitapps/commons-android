@@ -107,7 +107,7 @@ class YouTubeNewsProvider : ConfigurableNewsProvider() {
     private var providedApiKey: String? = null
 
     private val color: String by lazy {
-        importedYouTubeConfig?.color.orEmpty().ifEmpty {
+        importedYouTubeConfig?.defaultColor.orEmpty().ifEmpty {
             ContentProviderCompat.requireContext(this).getString(R.string.youtube_color)
         }
     }
@@ -194,7 +194,7 @@ class YouTubeNewsProvider : ConfigurableNewsProvider() {
             targetAuthority = targetAuthority.takeIf { it.isNotBlank() } ?: AgencyUtils.getAgencyAuthority(context).orEmpty(),
             params = sharedJson.encodeToJsonElement(
                 YouTubeNewsConfig(
-                    color = color.takeIf { it.isNotBlank() } ?: AgencyUtils.getAgencyColor(context),
+                    defaultColor = color.takeIf { it.isNotBlank() } ?: AgencyUtils.getAgencyColor(context),
                     channelsUsername = userNames,
                     channelsId = userNamesChannelsId,
                     channelsHandle = userNamesHandles,

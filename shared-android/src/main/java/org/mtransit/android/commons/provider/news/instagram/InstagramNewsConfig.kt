@@ -7,7 +7,7 @@ import org.mtransit.android.commons.provider.news.NewsConfig
 @Serializable
 data class InstagramNewsConfig(
     @SerialName("color")
-    override val color: String?,
+    override val defaultColor: String?,
     @SerialName("user_names")
     val userNames: List<String>,
     @SerialName("user_names_lang")

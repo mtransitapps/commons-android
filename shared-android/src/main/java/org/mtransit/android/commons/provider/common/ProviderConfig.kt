@@ -1,6 +1,7 @@
 package org.mtransit.android.commons.provider.common
 
 import android.database.MatrixCursor
+import androidx.annotation.StringDef
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -21,22 +22,37 @@ class ProviderConfig private constructor(
     @SerialName("params")
     val params: JsonObject,
     @SerialName("secrets")
-    val encSecrets: Map<String, String>,
+    val encSecrets: Map<String, String> = emptyMap(),
 ) {
 
     companion object {
         const val SCHEMA_VERSION = 1
+
         const val TYPE_NEWS_TWITTER = "news.twitter"
         const val TYPE_NEWS_YOUTUBE = "news.youtube"
         const val TYPE_NEWS_RSS = "news.rss"
         const val TYPE_NEWS_INSTAGRAM = "news.instagram"
 
+        @Target(
+            AnnotationTarget.TYPE,
+            AnnotationTarget.VALUE_PARAMETER,
+        )
+        @Retention(AnnotationRetention.SOURCE)
+        @StringDef(
+            TYPE_NEWS_TWITTER,
+            TYPE_NEWS_YOUTUBE,
+            TYPE_NEWS_RSS,
+            TYPE_NEWS_INSTAGRAM,
+        )
+        annotation class ProviderType
+
+        @JvmStatic
         fun create(
-            type: String,
+            @ProviderType type: String,
             authority: String,
             targetAuthority: String,
             params: JsonObject,
-            secrets: Map<String, String>,
+            secrets: Map<String, String> = emptyMap(),
             encoder: (clear: String) -> String? = SecureStringUtils::enc,
         ): ProviderConfig = ProviderConfig(
             schemaVersion = SCHEMA_VERSION,

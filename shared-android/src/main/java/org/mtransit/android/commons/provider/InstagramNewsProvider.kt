@@ -78,7 +78,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
     }
 
     private val color: String by lazy {
-        if (importedProviderConfig != null) return@lazy importedInstagramConfig?.color.orEmpty()
+        if (importedProviderConfig != null) return@lazy importedInstagramConfig?.defaultColor.orEmpty()
         ContentProviderCompat.requireContext(this).getString(R.string.instagram_color)
     }
 
@@ -152,22 +152,28 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
     override fun getProviderConfig(): ProviderConfig {
         importedProviderConfig?.let { return it }
         val context = requireContextCompat()
+        val config = InstagramNewsConfig(
+            defaultColor = color.takeIf { it.isNotBlank() } ?: AgencyUtils.getAgencyColor(context),
+            userNames = userNames,
+            userNamesLang = userNamesLang,
+            userNamesColors = userNamesColors,
+            userNamesTarget = userNamesTarget,
+            userNamesSeverity = userNamesSeverity,
+            userNamesNoteworthy = userNamesNoteworthy,
+            defaultSeverity = context.resources.getInteger(userNamesSeverityDefaultResId),
+            defaultNoteworthy = context.getString(userNamesNoteworthyDefaultResId).toLong(),
+        )
+        val target = context.getString(R.string.instagram_target_for_poi_authority).takeIf { it.isNotBlank() }
+            ?: AgencyUtils.getAgencyAuthority(context)
+        if (target == null) {
+            MTLogK.w(LOG_TAG, "Missing target authority for Instagram news provider!")
+        }
         return ProviderConfig.create(
             type = ProviderConfig.TYPE_NEWS_INSTAGRAM,
             authority = _authority,
-            targetAuthority = targetAuthority.takeIf { it.isNotBlank() } ?: AgencyUtils.getAgencyAuthority(context).orEmpty(),
+            targetAuthority = target.orEmpty(),
             params = sharedJson.encodeToJsonElement(
-                InstagramNewsConfig(
-                    color = color.takeIf { it.isNotBlank() } ?: AgencyUtils.getAgencyColor(context),
-                    userNames = userNames,
-                    userNamesLang = userNamesLang,
-                    userNamesColors = userNamesColors,
-                    userNamesTarget = userNamesTarget,
-                    userNamesSeverity = userNamesSeverity,
-                    userNamesNoteworthy = userNamesNoteworthy,
-                    defaultSeverity = context.resources.getInteger(userNamesSeverityDefaultResId),
-                    defaultNoteworthy = context.getString(userNamesNoteworthyDefaultResId).toLong(),
-                )
+                config
             ).jsonObject,
             secrets = mapOf(
                 KeysIds.INSTAGRAM_CONSUMER_KEY to consumerKey,
