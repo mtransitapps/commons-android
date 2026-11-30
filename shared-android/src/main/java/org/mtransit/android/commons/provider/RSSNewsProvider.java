@@ -24,7 +24,6 @@ import org.mtransit.android.commons.TimeUtils;
 import org.mtransit.android.commons.UriUtils;
 import org.mtransit.android.commons.data.News;
 import org.mtransit.android.commons.helpers.MTDefaultHandler;
-import org.mtransit.android.commons.provider.agency.AgencyUtils;
 import org.mtransit.android.commons.provider.common.ProviderConfig;
 import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider;
 import org.mtransit.android.commons.provider.news.NewsProvider;
@@ -48,7 +47,6 @@ import java.net.SocketException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
@@ -93,15 +91,30 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 	}
 
 	@NonNull
+	private RssNewsConfig getConfig() {
+		final RssNewsConfig importedRssConfig = this.importedRssConfig;
+		if (importedRssConfig != null) {
+			return importedRssConfig;
+		}
+		final RssNewsConfig newConfig = RssNewsConfig.fromResources(requireContextCompat());
+		this.importedRssConfig = newConfig;
+		return newConfig;
+	}
+
+	@NonNull
 	@Override
 	public ProviderConfig getProviderConfig() {
-		ProviderConfig imported = getImportedProviderConfig();
-		if (imported != null) {
-			return imported;
+		final ProviderConfig imported = getImportedProviderConfig();
+		if (imported != null) return imported;
+		final RssNewsConfig config = getConfig();
+		final String target = config.getDefaultTarget();
+		if (target == null) {
+			MTLog.w(this, "No default target UUID for '%s'!", getAuthority());
 		}
-		Context context = requireContextCompat();
-		String target = RssNewProviderUtils.pickTarget(context, -1);
-		return RssNewsConfig.fromResources(context).toProviderConfig(getAuthority(), target == null ? StringUtils.EMPTY : target);
+		return config.toProviderConfig(
+				getAuthority(),
+				target == null ? StringUtils.EMPTY : target
+		);
 	}
 
 	@Override
@@ -119,7 +132,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 	 */
 	@NonNull
 	private String getAUTHORITY(@NonNull Context context) {
-		ProviderConfig imported = getImportedProviderConfig();
+		final ProviderConfig imported = getImportedProviderConfig();
 		if (imported != null) {
 			return imported.getAuthority();
 		}
@@ -141,141 +154,6 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
 		return authorityUri;
-	}
-
-	@Nullable
-	private Boolean copyToFileInsteadOfStreaming = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	private boolean isCOPY_TO_FILE_INSTEAD_OF_STREAMING(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getCopyToFileInsteadOfStreaming();
-		}
-		if (copyToFileInsteadOfStreaming == null) {
-			copyToFileInsteadOfStreaming = context.getResources().getBoolean(R.bool.rss_copy_to_file_instead_of_streaming);
-		}
-		return copyToFileInsteadOfStreaming;
-	}
-
-	@Nullable
-	private Boolean useCustomSSLCertificate = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	private boolean isUSE_CUSTOM_SSL_CERTIFICATE(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getUseCustomSslCertificate();
-		}
-		if (useCustomSSLCertificate == null) {
-			useCustomSSLCertificate = context.getResources().getBoolean(R.bool.rss_use_custom_ssl_certificate);
-		}
-		return useCustomSSLCertificate;
-	}
-
-	@Nullable
-	private java.util.List<String> fileCleaningRegex = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getFILE_CLEANING_REGEX(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getFileCleaningRegex();
-		}
-		if (fileCleaningRegex == null) {
-			fileCleaningRegex = Arrays.asList(context.getResources().getStringArray(R.array.rss_file_cleaning_regex));
-		}
-		return fileCleaningRegex;
-	}
-
-	@Nullable
-	private java.util.List<String> fileCleaningReplacement = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getFILE_CLEANING_REPLACEMENT(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getFileCleaningReplacement();
-		}
-		if (fileCleaningReplacement == null) {
-			fileCleaningReplacement = Arrays.asList(context.getResources().getStringArray(R.array.rss_file_cleaning_replacement));
-		}
-		return fileCleaningReplacement;
-	}
-
-	@Nullable
-	private java.util.List<String> feeds = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getFEEDS(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getFeeds();
-		}
-		if (feeds == null) {
-			feeds = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds));
-		}
-		return feeds;
-	}
-
-	@Nullable
-	private java.util.List<String> feedsAuthorIcon = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getFEEDS_AUTHOR_ICON(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getFeedsAuthorIcon();
-		}
-		if (feedsAuthorIcon == null) {
-			feedsAuthorIcon = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds_author_icon));
-		}
-		return feedsAuthorIcon;
-	}
-
-	@Nullable
-	private java.util.List<String> feedsAuthorUrl = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getFEEDS_AUTHOR_URL(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getFeedsAuthorUrl();
-		}
-		if (feedsAuthorUrl == null) {
-			feedsAuthorUrl = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds_author_url));
-		}
-		return feedsAuthorUrl;
-	}
-
-	@Nullable
-	private java.util.List<String> feedsLabel = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	// TODO remove rss_feeds_label after MTfull-description.txt.MT.sh migrated
-	@NonNull
-	private java.util.List<String> getFEEDS_LABEL(@NonNull Context context) {
-		if (importedRssConfig != null) {
-			return importedRssConfig.getFeedsLabel();
-		}
-		if (feedsLabel == null) {
-			feedsLabel = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds_label));
-		}
-		return feedsLabel;
 	}
 
 	/**
@@ -324,7 +202,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 	@NonNull
 	@Override
 	public String getAuthority() {
-		ProviderConfig imported = getImportedProviderConfig();
+		final ProviderConfig imported = getImportedProviderConfig();
 		if (imported != null) {
 			return imported.getAuthority();
 		}
@@ -446,15 +324,15 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 		try {
 			ArrayList<News> newNews = null;
 			int i = 0;
-			for (String urlString : getFEEDS(context)) {
-				String language = RssNewProviderUtils.pickLang(context, i, importedRssConfig);
+			for (String urlString : getConfig().getFeeds()) {
+				final String language = getConfig().getFeedsLangOrDefault(i);
 				if (!LocaleUtils.MULTIPLE.equals(language)
 						&& !LocaleUtils.UNKNOWN.equals(language)
 						&& !LocaleUtils.getDefaultLanguage().equals(language)) {
 					i++;
 					continue;
 				}
-				ArrayList<News> feedNews = loadAgencyNewsDataFromWWW(context, urlString, i++);
+				final ArrayList<News> feedNews = loadAgencyNewsDataFromWWW(context, urlString, i++);
 				if (feedNews != null) {
 					if (newNews == null) {
 						newNews = new ArrayList<>();
@@ -512,7 +390,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 
 	@NonNull
 	private String getPrivateFileName() {
-		ProviderConfig imported = getImportedProviderConfig();
+		final ProviderConfig imported = getImportedProviderConfig();
 		return imported == null ? PRIVATE_FILE_NAME : imported.getAuthorityStoragePrefix() + "_" + PRIVATE_FILE_NAME;
 	}
 
@@ -520,9 +398,8 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 	private ArrayList<News> loadAgencyNewsDataFromWWW(@NonNull Context context, String urlString, int i) {
 		try {
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			ProviderConfig imported = getImportedProviderConfig();
-			final String target = RssNewProviderUtils.pickTarget(context, i, importedRssConfig,
-					imported == null ? null : imported.getTargetAuthority());
+			final RssNewsConfig config = getConfig();
+			final String target = config.getTargetOrNull(i);
 			if (target == null) {
 				MTLog.w(this, "SKIP loading '%s': no target UUID!", urlString);
 				return null;
@@ -533,19 +410,13 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 			final URL url = new URL(urlString);
 			SSLSocketFactory sslSocketFactory = null;
 			TrustManagerFactory trustManagerFactory = null;
-			if (isUSE_CUSTOM_SSL_CERTIFICATE(context)) {
+			if (config.getUseCustomSslCertificate()) {
 				final Pair<SSLSocketFactory, TrustManagerFactory> factories;
-				if (importedRssConfig == null) {
-					factories = SecurityUtils.getSSLSocketFactory(context, R.raw.rss_custom_ssl_certificate);
-				} else {
-					try (InputStream certificate = importedRssConfig.openCustomSslCertificate()) {
-						factories = SecurityUtils.getSSLSocketFactory(certificate);
-					}
+				try (InputStream certificate = config.openCustomSslCertificate()) {
+					factories = SecurityUtils.getSSLSocketFactory(certificate);
 				}
-				if (factories != null) {
-					sslSocketFactory = factories.getFirst();
-					trustManagerFactory = factories.getSecond();
-				}
+				sslSocketFactory = factories.getFirst();
+				trustManagerFactory = factories.getSecond();
 			}
 			try (Response response = getOkHttpClient(context, sslSocketFactory, trustManagerFactory).newCall(urlRequest).execute()) {
 				switch (response.code()) {
@@ -554,23 +425,23 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 					SAXParserFactory spf = SAXParserFactory.newInstance();
 					SAXParser sp = spf.newSAXParser();
 					XMLReader xr = sp.getXMLReader();
-					String authority = getAUTHORITY(context);
-					final int severity = RssNewProviderUtils.pickSeverity(context, i, importedRssConfig);
-					final long noteworthyInMs = RssNewProviderUtils.pickNoteworthy(context, i, importedRssConfig);
-					long maxValidityInMs = getNewsMaxValidityInMs();
-					final String color = RssNewProviderUtils.pickColor(context, i, importedRssConfig);
-					String authorIcon = CollectionUtils.getOrNull(getFEEDS_AUTHOR_ICON(context), i);
-					final String authorName = RssNewProviderUtils.pickAuthorName(context, i, importedRssConfig);
-					String authorUrl = getFEEDS_AUTHOR_URL(context).get(i);
+					final String authority = getAUTHORITY(context);
+					final int severity = config.getFeedsSeverity(i);
+					final long noteworthyInMs = config.getFeedsNoteworthy(i);
+					final long maxValidityInMs = getNewsMaxValidityInMs();
+					final String color = config.getFeedsColors(i);
+					final String authorIcon = config.getFeedsAuthorIconOrNull(i);
+					final String authorName = config.getFeedsAuthorName(i);
+					final String authorUrl = config.getFeedsAuthorUrl().get(i);
 					String label = RssNewProviderUtils.pickLabel(url);
 					if (TextUtils.isEmpty(label)) { // nice to have
-						label = getFEEDS_LABEL(context).get(i);
+						label = config.getFeedsLabel().get(i);
 					}
-					final String language = RssNewProviderUtils.pickLang(context, i, importedRssConfig);
-					final boolean ignoreGUID = RssNewProviderUtils.pickIgnoreGUID(context, i, importedRssConfig);
-					final boolean ignoreLink = RssNewProviderUtils.pickIgnoreLink(context, i, importedRssConfig);
-					final Pair<String, String> dateLinkFallback = RssNewProviderUtils.pickDateLinkFallback(context, i, importedRssConfig);
-					final String localTimeZoneId = importedRssConfig == null ? AgencyUtils.getAgencyTimeZoneId(context) : importedRssConfig.getTimeZone();
+					final String language = config.getFeedsLangOrDefault(i);
+					final boolean ignoreGUID = config.getFeedsIgnoreGuidOrDefault(i);
+					final boolean ignoreLink = config.getFeedsIgnoreLinkOrDefault(i);
+					final Pair<String, String> dateLinkFallback = config.getDateLinkFallback(i);
+					final String localTimeZoneId = config.getTimeZone();
 					final RSSDataHandler handler = new RSSDataHandler(
 							url,
 							authority,
@@ -591,8 +462,8 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 							localTimeZoneId
 					);
 					xr.setContentHandler(handler);
-					if (isCOPY_TO_FILE_INSTEAD_OF_STREAMING(context)) { // fix leading space (invalid!) #BIXI #Montreal
-						FileUtils.copyToPrivateFile(context, getPrivateFileName(), response.body().byteStream(), RssNewProviderUtils.pickEncoding(context, importedRssConfig));
+					if (config.getCopyToFileInsteadOfStreaming()) { // fix leading space (invalid!) #BIXI #Montreal
+						FileUtils.copyToPrivateFile(context, getPrivateFileName(), response.body().byteStream(), config.getEncoding());
 						cleaningFile(context);
 						try (InputStream feedFile = context.openFileInput(getPrivateFileName())) {
 							xr.parse(new InputSource(feedFile));
@@ -631,9 +502,9 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 
 	private void cleaningFile(@NonNull Context context) {
 		try {
-			java.util.List<String> fileCleaningRegex = getFILE_CLEANING_REGEX(context);
+			java.util.List<String> fileCleaningRegex = getConfig().getFileCleaningRegex();
 			int regexCount = fileCleaningRegex.size();
-			java.util.List<String> fileCleaningReplacement = getFILE_CLEANING_REPLACEMENT(context);
+			java.util.List<String> fileCleaningReplacement = getConfig().getFileCleaningReplacement();
 			int replacementCount = fileCleaningReplacement.size();
 			if (regexCount > 0 && replacementCount > 0) {
 				if (regexCount != replacementCount) {
@@ -1107,7 +978,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 			}
 			// DATE
 			try {
-				if (!currentUpdated.isEmpty()) {
+				if (!currentDate.isEmpty()) {
 					final Date date = DC_DATE_FORMATTER.parseThreadSafe(currentDate);
 					if (date != null) {
 						return date.getTime();

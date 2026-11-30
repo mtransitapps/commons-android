@@ -2,11 +2,12 @@ package org.mtransit.android.commons.provider.news.youtube
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.mtransit.android.commons.provider.news.NewsConfig
 
 @Serializable
 data class YouTubeNewsConfig(
     @SerialName("color")
-    val color: String?,
+    override val color: String?,
     @SerialName("channels_username")
     val channelsUsername: List<String>,
     @SerialName("channels_id")
@@ -26,7 +27,14 @@ data class YouTubeNewsConfig(
     @SerialName("channels_noteworthy")
     val channelsNoteworthy: List<Long>,
     @SerialName("default_severity")
-    val defaultSeverity: Int,
+    override val defaultSeverity: Int,
     @SerialName("default_noteworthy")
-    val defaultNoteworthy: Long,
-)
+    override val defaultNoteworthy: Long,
+) : NewsConfig {
+    override val feedsId = channelsAuthorUrl
+    override val feedsLang = channelsLang
+    override val feedsColors = channelsColors
+    override val feedsTarget = channelsTarget
+    override val feedsSeverity = channelsSeverity
+    override val feedsNoteworthy = channelsNoteworthy
+}

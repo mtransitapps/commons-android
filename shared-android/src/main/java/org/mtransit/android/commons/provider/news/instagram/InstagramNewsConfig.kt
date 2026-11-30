@@ -2,11 +2,12 @@ package org.mtransit.android.commons.provider.news.instagram
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.mtransit.android.commons.provider.news.NewsConfig
 
 @Serializable
 data class InstagramNewsConfig(
     @SerialName("color")
-    val color: String?,
+    override val color: String?,
     @SerialName("user_names")
     val userNames: List<String>,
     @SerialName("user_names_lang")
@@ -20,7 +21,14 @@ data class InstagramNewsConfig(
     @SerialName("user_names_noteworthy")
     val userNamesNoteworthy: List<Long>,
     @SerialName("default_severity")
-    val defaultSeverity: Int,
+    override val defaultSeverity: Int,
     @SerialName("default_noteworthy")
-    val defaultNoteworthy: Long,
-)
+    override val defaultNoteworthy: Long,
+) : NewsConfig {
+    override val feedsId = userNames
+    override val feedsLang = userNamesLang
+    override val feedsColors = userNamesColors
+    override val feedsTarget = userNamesTarget
+    override val feedsSeverity = userNamesSeverity
+    override val feedsNoteworthy = userNamesNoteworthy
+}

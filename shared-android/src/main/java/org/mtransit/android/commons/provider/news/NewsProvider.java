@@ -47,7 +47,7 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 
 	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
-		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
