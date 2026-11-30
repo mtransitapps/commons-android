@@ -8,7 +8,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.mtransit.android.commons.ColorUtils
-import org.mtransit.android.commons.LocaleUtils
 import org.mtransit.android.commons.MTLogK
 import org.mtransit.android.commons.R
 import org.mtransit.android.commons.provider.agency.AgencyUtils
@@ -145,9 +144,6 @@ data class RssNewsConfig(
 
     fun getFeedsAuthorName(i: Int) = feedsAuthorName.getOrNull(i)
         ?: defaultAuthorName
-
-    fun getFeedsLangOrDefault(i: Int) = feedsLang.getOrNull(i)
-        ?: LocaleUtils.UNKNOWN
 
     fun getFeedsIgnoreGuidOrDefault(i: Int) = feedsIgnoreGuid.getOrNull(i)
         ?: false

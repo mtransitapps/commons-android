@@ -1,6 +1,7 @@
 package org.mtransit.android.commons.provider.news
 
 import org.mtransit.android.commons.ColorUtils
+import org.mtransit.android.commons.LocaleUtils
 import org.mtransit.android.commons.MTLogK
 
 interface NewsConfig {
@@ -20,6 +21,9 @@ interface NewsConfig {
      */
     fun getTargetOrDefault(i: Int, getDefaultTarget: () -> String?) = feedsTarget.getOrNull(i)?.takeIf { it.isNotBlank() }
         ?: getDefaultTarget()
+
+    fun getFeedsLangOrDefault(i: Int) = feedsLang.getOrNull(i)
+        ?: LocaleUtils.UNKNOWN
 
     fun getFeedsColors(i: Int) = feedsColors.getOrNull(i)
         ?: defaultColor

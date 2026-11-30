@@ -3,8 +3,6 @@ package org.mtransit.android.commons.provider
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
-import androidx.annotation.IntegerRes
-import androidx.annotation.StringRes
 import androidx.core.content.ContentProviderCompat
 import androidx.core.text.toHtml
 import androidx.core.text.toSpanned
@@ -12,7 +10,6 @@ import com.google.gson.annotations.SerializedName
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
-import org.mtransit.android.commons.ColorUtils
 import org.mtransit.android.commons.Constants
 import org.mtransit.android.commons.HtmlUtils
 import org.mtransit.android.commons.KeysIds
@@ -34,6 +31,7 @@ import org.mtransit.android.commons.provider.common.sharedJson
 import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider
 import org.mtransit.android.commons.provider.news.NewsProviderContract
 import org.mtransit.android.commons.provider.news.instagram.InstagramNewsConfig
+import org.mtransit.android.commons.provider.news.instagram.InstagramNewsConfig.Companion.fromResources
 import org.mtransit.android.commons.provider.news.instagram.InstagramNewsDbHelper
 import org.mtransit.android.commons.provider.news.instagram.InstagramStorage
 import retrofit2.Call
@@ -77,49 +75,6 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
         UriUtils.newContentUri(_authority)
     }
 
-    private val color: String by lazy {
-        if (importedProviderConfig != null) return@lazy importedInstagramConfig?.defaultColor.orEmpty()
-        ContentProviderCompat.requireContext(this).getString(R.string.instagram_color)
-    }
-
-    private val userNames: List<String> by lazy {
-        importedInstagramConfig?.userNames
-            ?: ContentProviderCompat.requireContext(this).resources.getStringArray(R.array.instagram_user_names).toList()
-    }
-
-    private val userNamesLang: List<String> by lazy {
-        importedInstagramConfig?.userNamesLang
-            ?: ContentProviderCompat.requireContext(this).resources.getStringArray(R.array.instagram_user_names_lang).toList()
-    }
-
-    private val userNamesColors: List<String> by lazy {
-        importedInstagramConfig?.userNamesColors
-            ?: ContentProviderCompat.requireContext(this).resources.getStringArray(R.array.instagram_user_names_colors).toList()
-    }
-
-    private val targetAuthority: String by lazy {
-        importedProviderConfig?.targetAuthority
-            ?: ContentProviderCompat.requireContext(this).getString(R.string.instagram_target_for_poi_authority)
-    }
-
-    private val userNamesTarget: List<String> by lazy {
-        importedInstagramConfig?.userNamesTarget
-            ?: ContentProviderCompat.requireContext(this).resources.getStringArray(R.array.instagram_user_names_target).toList()
-    }
-
-    private val userNamesSeverity: List<Int> by lazy {
-        importedInstagramConfig?.userNamesSeverity
-            ?: ContentProviderCompat.requireContext(this).resources.getIntArray(R.array.instagram_user_names_severity).toList()
-    }
-
-    @get:IntegerRes
-    private val userNamesSeverityDefaultResId: Int get() = R.integer.news_provider_severity_info_agency
-
-    private val userNamesNoteworthy: List<Long> by lazy {
-        importedInstagramConfig?.userNamesNoteworthy
-            ?: ContentProviderCompat.requireContext(this).resources.getStringArray(R.array.instagram_user_names_noteworthy).toList().map { it.toLong() }
-    }
-
     // legacy credentials (not used by current API client): exported encoded only
     private val consumerKey: String by lazy {
         ContentProviderCompat.requireContext(this).getString(R.string.instagram_consumer_key)
@@ -128,9 +83,6 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
     private val consumerSecret: String by lazy {
         ContentProviderCompat.requireContext(this).getString(R.string.instagram_consumer_secret)
     }
-
-    @get:StringRes
-    private val userNamesNoteworthyDefaultResId: Int get() = R.string.news_provider_noteworthy_info
 
     private val languages: List<String> by lazy {
         listOf<String>(
@@ -142,29 +94,35 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
     override fun getLogTag() = LOG_TAG
 
     @Volatile
-    private var importedInstagramConfig: InstagramNewsConfig? = null
+    private var instagramConfig: InstagramNewsConfig? = null
 
     override fun configureNewsConfig(config: ProviderConfig) {
         require(config.type == ProviderConfig.TYPE_NEWS_INSTAGRAM) { "Unsupported Instagram config type" }
-        importedInstagramConfig = sharedJson.decodeFromJsonElement<InstagramNewsConfig>(config.params)
+        instagramConfig = sharedJson.decodeFromJsonElement<InstagramNewsConfig>(config.params)
     }
+
+    private fun getConfig(): InstagramNewsConfig {
+        this.instagramConfig?.let { return it }
+        val newConfig = requireContextCompat().fromResources()
+        this.instagramConfig = newConfig
+        return newConfig
+    }
+
+    private var targetAuthority: String? = null
+
+    private fun getTargetAuthority(context: Context) = targetAuthority
+        ?: context.resources.getString(R.string.instagram_target_for_poi_authority)
+            .also { targetAuthority = it }
+
+    fun getDefaultTargetAuthority(context: Context, importedProviderConfig: ProviderConfig? = null) =
+        (importedProviderConfig?.targetAuthority ?: getTargetAuthority(context)).takeIf { it.isNotBlank() }
+            ?: AgencyUtils.getAgencyAuthority(context)
+            ?: "".takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
 
     override fun getProviderConfig(): ProviderConfig {
         importedProviderConfig?.let { return it }
-        val context = requireContextCompat()
-        val config = InstagramNewsConfig(
-            defaultColor = color.takeIf { it.isNotBlank() } ?: AgencyUtils.getAgencyColor(context),
-            userNames = userNames,
-            userNamesLang = userNamesLang,
-            userNamesColors = userNamesColors,
-            userNamesTarget = userNamesTarget,
-            userNamesSeverity = userNamesSeverity,
-            userNamesNoteworthy = userNamesNoteworthy,
-            defaultSeverity = context.resources.getInteger(userNamesSeverityDefaultResId),
-            defaultNoteworthy = context.getString(userNamesNoteworthyDefaultResId).toLong(),
-        )
-        val target = context.getString(R.string.instagram_target_for_poi_authority).takeIf { it.isNotBlank() }
-            ?: AgencyUtils.getAgencyAuthority(context)
+        val config = getConfig()
+        val target = getDefaultTargetAuthority(requireContextCompat(), importedProviderConfig = null)
         if (target == null) {
             MTLogK.w(LOG_TAG, "Missing target authority for Instagram news provider!")
         }
@@ -172,9 +130,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
             type = ProviderConfig.TYPE_NEWS_INSTAGRAM,
             authority = _authority,
             targetAuthority = target.orEmpty(),
-            params = sharedJson.encodeToJsonElement(
-                config
-            ).jsonObject,
+            params = sharedJson.encodeToJsonElement(config).jsonObject,
             secrets = mapOf(
                 KeysIds.INSTAGRAM_CONSUMER_KEY to consumerKey,
                 KeysIds.INSTAGRAM_CONSUMER_SECRET to consumerSecret,
@@ -310,9 +266,11 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
             val newNews = ArrayList<News>()
             val maxValidityInMs = newsMaxValidityInMs
             val authority = _authority
-            for ((i, userName) in userNames.withIndex()) {
+            val config = getConfig()
+            for ((i, userName) in config.userNames.withIndex()) {
                 loadUserTimeline(
                     context,
+                    config,
                     getInstagramApi(context),
                     newNews,
                     maxValidityInMs,
@@ -334,6 +292,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
 
     private fun loadUserTimeline(
         context: Context,
+        config: InstagramNewsConfig,
         instagramApi: InstagramApi,
         newNews: MutableList<News>,
         maxValidityInMs: Long,
@@ -341,7 +300,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
         i: Int,
         username: String
     ) {
-        val userLang = userNamesLang.getOrNull(i) ?: LocaleUtils.UNKNOWN
+        val userLang = config.getFeedsLangOrDefault(i)
         if (LocaleUtils.MULTIPLE != userLang
             && LocaleUtils.UNKNOWN != userLang
             && LocaleUtils.getDefaultLanguage() != userLang
@@ -352,20 +311,13 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
         val newLastUpdateInMs = TimeUtils.currentTimeMillis()
         MTLogK.i(this, "Loading '@$username' posts from '$BASE_HOST'...")
         val response = instagramApi.userProfile(username).execute()
-        val targetUUID = userNamesTarget.getOrNull(i)?.takeIf { it.isNotBlank() }
-            ?: targetAuthority.takeIf { it.isNotBlank() }
-            ?: AgencyUtils.getAgencyAuthority(context)
-            ?: EMPTY.takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
+        val targetUUID = config.getTargetOrDefault(i, getDefaultTarget = { getDefaultTargetAuthority(context, importedProviderConfig) })
             ?: run {
                 MTLogK.w(this, "SKIP loading '$username': no target UUID!")
                 return
             }
-        val severity = userNamesSeverity.getOrNull(i)
-            ?: importedInstagramConfig?.defaultSeverity
-            ?: context.resources.getInteger(userNamesSeverityDefaultResId)
-        val noteworthyInMs = userNamesNoteworthy.getOrNull(i)
-            ?: importedInstagramConfig?.defaultNoteworthy
-            ?: context.resources.getString(userNamesNoteworthyDefaultResId).toLong()
+        val severity = config.getFeedsSeverity(i)
+        val noteworthyInMs = config.getFeedsNoteworthy(i)
         var loadedNewsCount = 0
         if (!response.isSuccessful) {
             throw IOException("ERROR while loading '@$username': HTTP Response Code ${response.code()} (Message: ${response.message()})")
@@ -373,13 +325,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
         val responseBody = response.body()
         val user = responseBody?.graphQL?.user
         val timelineMediaEdges = user?.edgeOwnerToTimelineMedia?.edges
-        val userColor = userNamesColors.getOrNull(i)
-            ?: color.takeIf { it.isNotBlank() }
-            ?: AgencyUtils.getAgencyColor(context).takeIf { importedProviderConfig == null } // main app color != module color
-            ?: ColorUtils.BLACK
-                .also {
-                    MTLogK.w(this, "No color found for '$username'! (used fallback)")
-                }
+        val userColor = config.getFeedsColors(i)
         timelineMediaEdges
             ?.mapNotNull { it?.node }
             ?.forEach { timelineMedia ->

@@ -419,7 +419,7 @@ class TwitterNewsProvider : ConfigurableNewsProvider() {
         i: Int,
         username: String,
     ) {
-        val userLang = config.userNamesLang.getOrNull(i) ?: LocaleUtils.UNKNOWN
+        val userLang = config.getFeedsLangOrDefault(i)
         if (LocaleUtils.MULTIPLE != userLang
             && LocaleUtils.UNKNOWN != userLang
             && LocaleUtils.getDefaultLanguage() != userLang
