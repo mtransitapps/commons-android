@@ -3,7 +3,6 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>AbstractClassCanBeInterface:GBFSCommonApiModel.kt:GBFSCommonApiModel$GBFSCommonApiModel</ID>
-    <ID>BackingPropertyNaming:AppUpdateUtils.kt:AppUpdateUtils$@Volatile private var _storage: SharedPreferences? = null</ID>
     <ID>BackingPropertyNaming:AppUpdateUtils.kt:AppUpdateUtils$private var _appUpdateManager: AppUpdateManager? = null</ID>
     <ID>BackingPropertyNaming:GTFSRealTimeServiceAlertsProvider.kt:GTFSRealTimeServiceAlertsProvider$private var _tripIdsOutOfSync: Boolean? = null</ID>
     <ID>BackingPropertyNaming:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider$@Volatile private var _gTripUpdates: List&lt;GTripUpdate&gt;? = null</ID>
@@ -75,7 +74,6 @@
     <ID>BackingPropertyNaming:YouTubeNewsProvider.kt:YouTubeNewsProvider$private val _userNamesTarget: List&lt;String&gt; by lazy { ContentProviderCompat.requireContext(this).resources.getStringArray( R.array.youtube_channels_target ).toList() }</ID>
     <ID>BackingPropertyNaming:YouTubeNewsProvider.kt:YouTubeNewsProvider$private var _dbHelper: YouTubeNewsDbHelper? = null</ID>
     <ID>BackingPropertyNaming:YouTubeNewsProvider.kt:YouTubeNewsProvider$private var _youtubeApi: YouTubeV3Api? = null</ID>
-    <ID>ComplexCondition:AvailabilityPercentExt.kt:this@toJson.value1SubValueDefaultEmptyRes != null &amp;&amp; this@toJson.value1SubValueDefaultQuantityRes != null &amp;&amp; this@toJson.value1SubValue1 != null &amp;&amp; this@toJson.value1SubValue1EmptyRes != null &amp;&amp; this@toJson.value1SubValue1QuantityRes != null &amp;&amp; this@toJson.value1SubValue1Color != null &amp;&amp; this@toJson.value1SubValue1ColorBg != null</ID>
     <ID>CyclomaticComplexMethod:AppUpdateUtils.kt:AppUpdateUtils$private fun triggerRefreshIfNecessary</ID>
     <ID>CyclomaticComplexMethod:BatteryUtils.kt:BatteryUtils$@JvmStatic fun shouldUseBatteryForOptionalWork: Boolean</ID>
     <ID>CyclomaticComplexMethod:GTFSRealTimeTripUpdatesFilter.kt:internal fun GTripUpdate.isUseful: Boolean</ID>
@@ -88,11 +86,65 @@
     <ID>CyclomaticComplexMethod:POIProviderContract.kt:POIProviderContract.Filter$fun getSqlSelection: String?</ID>
     <ID>CyclomaticComplexMethod:POIProviderContract.kt:POIProviderContract.Filter.Companion$private fun JsonObject.toFilter: Filter?</ID>
     <ID>CyclomaticComplexMethod:RouteShortNameComparator.kt:RouteShortNameComparator$override fun compare: Int</ID>
-    <ID>CyclomaticComplexMethod:ScheduleTimestampExt.kt:fun JsonObject.toTimestamp</ID>
     <ID>CyclomaticComplexMethod:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$@VisibleForTesting internal fun EtatServiceResponse?.toServiceUpdates: ServiceUpdates</ID>
     <ID>CyclomaticComplexMethod:TwitterNewsProvider.kt:TwitterNewsProvider$private fun loadUserTimeline</ID>
     <ID>CyclomaticComplexMethod:VehicleLocationProvider.kt:VehicleLocationProvider.Companion$private fun &lt;P : VehicleLocationProviderContract&gt; P.getVehicleLocations: Cursor</ID>
     <ID>CyclomaticComplexMethod:YouTubeNewsProvider.kt:YouTubeNewsProvider$private fun loadUserUploadsPlaylist</ID>
+    <ID>ForbiddenImport:ChannelsResponse.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:EtatServiceResponse.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSCommonApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSDateAdapter.kt:import com.google.gson.JsonDeserializationContext</ID>
+    <ID>ForbiddenImport:GBFSDateAdapter.kt:import com.google.gson.JsonDeserializer</ID>
+    <ID>ForbiddenImport:GBFSDateAdapter.kt:import com.google.gson.JsonElement</ID>
+    <ID>ForbiddenImport:GBFSDateAdapter.kt:import com.google.gson.JsonParseException</ID>
+    <ID>ForbiddenImport:GBFSGbfsApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSGbfsVersionsApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSGeoJSONFeatureApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSGeoJSONFeatureCollectionApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSGeoJSONMultiPolygonApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSGeoJSONTypeApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSGeofencingRuleApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSGeofencingZonesApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSLocalizedStringApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSLocalizedURLApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSManifestApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSParser.kt:import com.google.gson.Gson</ID>
+    <ID>ForbiddenImport:GBFSParser.kt:import com.google.gson.GsonBuilder</ID>
+    <ID>ForbiddenImport:GBFSRentalUrisApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSStationInformationApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSStationStatusApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSSystemAlertsApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSSystemInformationApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSSystemPricingPlansApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSVehicleStatusApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSVehicleTypeCountApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSVehicleTypesApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSVehicleTypesCountApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBFSVersionApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GBGSSystemRegionsApiModel.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:GsonExt.kt:import com.google.gson.Gson</ID>
+    <ID>ForbiddenImport:InstagramNewsProvider.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:NetworkUtils.kt:import com.google.gson.GsonBuilder</ID>
+    <ID>ForbiddenImport:PlaylistItemsResponse.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:ThumbnailDetails.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:Tweet.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:TweetMedia.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:TweetsResponse.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:TwitterDateAdapter.kt:import com.google.gson.JsonDeserializationContext</ID>
+    <ID>ForbiddenImport:TwitterDateAdapter.kt:import com.google.gson.JsonDeserializer</ID>
+    <ID>ForbiddenImport:TwitterDateAdapter.kt:import com.google.gson.JsonElement</ID>
+    <ID>ForbiddenImport:TwitterDateAdapter.kt:import com.google.gson.JsonPrimitive</ID>
+    <ID>ForbiddenImport:TwitterDateAdapter.kt:import com.google.gson.JsonSerializationContext</ID>
+    <ID>ForbiddenImport:TwitterDateAdapter.kt:import com.google.gson.JsonSerializer</ID>
+    <ID>ForbiddenImport:TwitterNewsProvider.kt:import com.google.gson.GsonBuilder</ID>
+    <ID>ForbiddenImport:TwitterUser.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:TwitterUserResponse.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:VehicleLocationsResponse.kt:import com.google.gson.annotations.SerializedName</ID>
+    <ID>ForbiddenImport:YouTubeDateAdapter.kt:import com.google.gson.JsonDeserializationContext</ID>
+    <ID>ForbiddenImport:YouTubeDateAdapter.kt:import com.google.gson.JsonDeserializer</ID>
+    <ID>ForbiddenImport:YouTubeDateAdapter.kt:import com.google.gson.JsonElement</ID>
+    <ID>ForbiddenImport:YouTubeDateAdapter.kt:import com.google.gson.JsonParseException</ID>
+    <ID>ForbiddenImport:YouTubeNewsProvider.kt:import com.google.gson.GsonBuilder</ID>
     <ID>ImplicitDefaultLocale:GTFSProviderDBHelperUtils.kt:GTFSProviderDBHelperUtils$String.format(sqlInsert, line)</ID>
     <ID>ImplicitDefaultLocale:InstagramNewsProvider.kt:InstagramNewsProvider$String.format(MENTION_AND_SCREEN_NAME, user.username ?: username)</ID>
     <ID>ImplicitDefaultLocale:YouTubeNewsProvider.kt:YouTubeNewsProvider$YOUTUBE_VIDEO_LINK_AND_VIDEO_ID.format(videoId)</ID>
@@ -100,7 +152,6 @@
     <ID>LongMethod:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider$private fun GTFSRealTimeProvider.loadAgencyDataFromWWW: Boolean</ID>
     <ID>LongMethod:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider$private fun GTFSRealTimeProvider.makeCachedStatusFromAgencyData: POIStatus?</ID>
     <ID>LongMethod:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$private fun GTFSRealTimeProvider.loadAgencyDataFromWWW: List&lt;VehicleLocation&gt;?</ID>
-    <ID>LongMethod:POIProviderContract.kt:POIProviderContract.Filter.Companion$private fun JsonObject.toFilter</ID>
     <ID>LongMethod:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$@VisibleForTesting internal fun EtatServiceResponse?.toServiceUpdates: ServiceUpdates</ID>
     <ID>LongMethod:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun StmInfoApiProvider.loadAgencyDataFromWWW: ServiceUpdates?</ID>
     <ID>LongMethod:TwitterNewsProvider.kt:TwitterNewsProvider$private fun loadUserTimeline</ID>
@@ -143,26 +194,19 @@
     <ID>NoNameShadowing:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$inFocus</ID>
     <ID>NoNameShadowing:VehicleLocationDbHelper.kt:VehicleLocationDbHelper.Companion$dbVersion</ID>
     <ID>ReturnCount:Accessibility.kt:Accessibility$@JvmStatic fun combine: Int</ID>
-    <ID>ReturnCount:AppUpdateUtils.kt:AppUpdateUtils$private fun triggerRefreshIfNecessary</ID>
     <ID>ReturnCount:Area.kt:Area$fun isEntirelyInside: Boolean</ID>
     <ID>ReturnCount:Area.kt:Area.Companion$fun areOverlapping: Boolean</ID>
     <ID>ReturnCount:BatteryUtils.kt:BatteryUtils$@JvmStatic fun shouldUseBatteryForOptionalWork: Boolean</ID>
     <ID>ReturnCount:GBFSStorage.kt:GBFSStorage$@WorkerThread fun getArea: Area?</ID>
     <ID>ReturnCount:GTFSDateTimeUtils.kt:GTFSDateTimeUtils$fun parseToDateTime: Instant?</ID>
-    <ID>ReturnCount:GTFSRTAlertsManager.kt:GTFSRTAlertsManager$@JvmStatic fun parseSeverity: Int</ID>
     <ID>ReturnCount:GTFSRealTimeServiceAlertsProvider.kt:GTFSRealTimeServiceAlertsProvider$@JvmStatic fun GTFSRealTimeProvider.parseProviderTargetUUID: String?</ID>
     <ID>ReturnCount:GTFSRealTimeTripUpdatesFilter.kt:internal fun GTripUpdate.isUseful: Boolean</ID>
     <ID>ReturnCount:GTFSRealTimeTripUpdatesFilter.kt:internal fun GTripUpdate.match: String?</ID>
     <ID>ReturnCount:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider$private fun GTFSRealTimeProvider.loadAgencyDataFromWWW: Boolean</ID>
     <ID>ReturnCount:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider$private fun GTFSRealTimeProvider.makeCachedStatusFromAgencyData: POIStatus?</ID>
-    <ID>ReturnCount:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider$private fun GTFSRealTimeProvider.makeCachedStatusFromAgencyDataLock: POIStatus?</ID>
     <ID>ReturnCount:GTFSRealTimeTripUpdatesProviderExt.kt:@VisibleForTesting internal fun processRDTripUpdate</ID>
-    <ID>ReturnCount:GTFSRealTimeTripUpdatesProviderExt.kt:fun GTFSRealTimeProvider.processRDTripUpdates: Boolean</ID>
-    <ID>ReturnCount:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$@VisibleForTesting internal fun GTFSRealTimeProvider.parseProviderTargetUUID: String?</ID>
     <ID>ReturnCount:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$private fun GTFSRealTimeProvider.loadAgencyDataFromWWW: List&lt;VehicleLocation&gt;?</ID>
     <ID>ReturnCount:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$private fun GTFSRealTimeProvider.processVehiclePositions: Set&lt;VehicleLocation&gt;?</ID>
-    <ID>ReturnCount:GtfsRealtimeTripUpdateExt.kt:fun GTUStopTimeUpdate.isSameStop: Boolean</ID>
-    <ID>ReturnCount:ModuleReceiver.kt:ModuleReceiver$override fun onReceive</ID>
     <ID>ReturnCount:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun NextBusProvider.loadAgencyDataFromWWW: List&lt;VehicleLocation&gt;?</ID>
     <ID>ReturnCount:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun NextBusProvider.processVehiclePositions: Set&lt;VehicleLocation&gt;?</ID>
     <ID>ReturnCount:POIProviderContract.kt:POIProviderContract.Filter$fun getSqlSelection: String?</ID>
@@ -170,26 +214,20 @@
     <ID>ReturnCount:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun StmInfoApiProvider.loadAgencyDataFromWWW: ServiceUpdates?</ID>
     <ID>ReturnCount:TwitterDateAdapter.kt:TwitterDateAdapter$override fun deserialize: Date?</ID>
     <ID>ReturnCount:TwitterDateAdapter.kt:TwitterDateAdapter$override fun serialize: JsonElement?</ID>
-    <ID>ReturnCount:TwitterNewsProvider.kt:TwitterNewsProvider$private fun loadAgencyNewsDataFromWWW: ArrayList&lt;News&gt;?</ID>
     <ID>ReturnCount:TwitterNewsProvider.kt:TwitterNewsProvider$private fun loadUserTimeline</ID>
-    <ID>ReturnCount:VehicleLocationProvider.kt:VehicleLocationProvider.Companion$private fun &lt;P : VehicleLocationProviderContract&gt; P.getVehicleLocations: Cursor</ID>
     <ID>ReturnCount:VehicleLocationProviderUtils.kt:VehicleLocationProviderUtils$@VisibleForTesting internal fun vehicleNearbyAgencyLocation: Boolean?</ID>
     <ID>ReturnCount:YouTubeDateAdapter.kt:YouTubeDateAdapter$override fun deserialize: Date?</ID>
-    <ID>ReturnCount:YouTubeNewsProvider.kt:YouTubeNewsProvider$private fun loadAgencyNewsDataFromWWW: ArrayList&lt;News&gt;?</ID>
     <ID>ReturnCount:YouTubeNewsProvider.kt:YouTubeNewsProvider$private fun loadUserUploadsPlaylist</ID>
     <ID>ReturnCount:YouTubeUtils.kt:YouTubeUtils$fun pickChannelIdFromAuthorUrl: Quadruple&lt;String?, String?, String?, String?&gt;</ID>
     <ID>TooGenericExceptionCaught:AgencyProviderDeployWorker.kt:AgencyProviderDeployWorker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:AppUpdateUtils.kt:AppUpdateUtils.AppUpdateFilter.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Area.kt:Area.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:BatteryUtils.kt:BatteryUtils$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GTFSDateTimeUtils.kt:GTFSDateTimeUtils$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GTFSProviderDBHelperUtils.kt:GTFSProviderDBHelperUtils$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:GTFSRDSProviderExt.kt:e: Exception</ID>
     <ID>TooGenericExceptionCaught:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GTFSStringsUtils.kt:GTFSStringsUtils$e: Exception</ID>
     <ID>TooGenericExceptionCaught:GTFSTripIdsUtils.kt:GTFSTripIdsUtils$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:GtfsStatusProviderExt.kt:e: Exception</ID>
     <ID>TooGenericExceptionCaught:HtmlExt.kt:e: Exception</ID>
     <ID>TooGenericExceptionCaught:InstagramNewsProvider.kt:InstagramNewsProvider$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ModuleReceiver.kt:ModuleReceiver$e: Exception</ID>
@@ -222,39 +260,8 @@
     <ID>TooManyFunctions:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider : Loggable</ID>
     <ID>TooManyFunctions:TwitterNewsProvider.kt:TwitterNewsProvider : NewsProvider</ID>
     <ID>TooManyFunctions:YouTubeNewsProvider.kt:YouTubeNewsProvider : NewsProvider</ID>
-    <ID>UnreachableCode:AppUpdateLauncher.kt:AppUpdateLauncher$intent.resolveActivity(context.packageManager) != null</ID>
-    <ID>UnreachableCode:GTFSRealTimeProviderExt.kt:parseAgencyId(it)</ID>
-    <ID>UnreachableCode:GTFSRealTimeServiceAlertsProvider.kt:GTFSRealTimeServiceAlertsProvider$return getAgencyRouteTypeTagTargetUUID(agencyTag, routeType)</ID>
-    <ID>UnreachableCode:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$gVehiclePosition.optTimestampMs?.let { vpTimestamp -&gt; if (vpTimestamp + VEHICLE_POSITIONS_MAX_AGE_MS &lt; lastUpdateInMs) { MTLogK.d(LOG_TAG, "processVehiclePositions() &gt; IGNORE ${(lastUpdateInMs - vpTimestamp).toDurationLog()} old: ${gVehiclePosition.toStringExt()}") return null } }</ID>
-    <ID>UnreachableCode:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$return null</ID>
-    <ID>UnreachableCode:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$return setOf( VehicleLocation( authority = this.authority, targetUUID = targetUUIDs, targetTripId = gVehiclePosition.optTrip?.let { parseTripId(it) }, lastUpdateInMs = lastUpdateInMs, maxValidityInMs = this@processVehiclePositions.vehicleLocationMaxValidityInMs, // vehicleId = gVehiclePosition.optVehicle?.optId, vehicleLabel = gVehiclePosition.optVehicle?.optLabel, reportTimestamp = gVehiclePosition.optTimestamp?.secsToInstant(), latitude = vehicleLat, longitude = vehicleLng, bearingDegrees = gVehiclePosition.optPosition?.optBearing?.toInt(), // in degrees speedMetersPerSecond = gVehiclePosition.optPosition?.optSpeed?.toInt(), // in meters per second ) )</ID>
-    <ID>UnreachableCode:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$val targetUUIDs = parseProviderTargetUUID(gVehiclePosition, ignoreDirection)?.takeIf { it.isNotBlank() } ?: return null</ID>
-    <ID>UnreachableCode:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$val vehicleLat = gVehiclePosition.optPosition?.optLatitude ?: return null</ID>
-    <ID>UnreachableCode:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$val vehicleLng = gVehiclePosition.optPosition?.optLongitude ?: return null</ID>
-    <ID>UnreachableCode:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$vehicleNearbyAgencyLocation(context, vehicleLat, vehicleLng) == false</ID>
-    <ID>UnreachableCode:GtfsRealtimeTripUpdateExt.kt:gStuStopSeq ?: return@any true</ID>
-    <ID>UnreachableCode:GtfsRealtimeTripUpdateExt.kt:it == stopSequence</ID>
-    <ID>UnreachableCode:GtfsRealtimeTripUpdateExt.kt:return@any findStopTimestamp(rds.uuid, gStuStopSeq)</ID>
-    <ID>UnreachableCode:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$(filter.poi as? RouteDirectionStop)?.getTargetUUIDs(includeStopTags = true) ?: filter.routeDirection?.getTargetUUIDs() ?: filter.route?.getTargetUUIDs()</ID>
-    <ID>UnreachableCode:TwitterNewsProvider.kt:TwitterNewsProvider$!deleteAllDone</ID>
-    <ID>UnreachableCode:VehicleLocationProviderContract.kt:VehicleLocationProviderContract.Filter.Companion$json.optString(JSON_AUTHORITY, fallback = null) ?: poi?.authority ?: return null</ID>
-    <ID>UnusedPrivateFunction:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun Route.getRouteTag</ID>
-    <ID>UnusedPrivateFunction:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun Route.getTargetUUIDs</ID>
-    <ID>UnusedPrivateFunction:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun RouteDirection.getRouteTag</ID>
-    <ID>UnusedPrivateFunction:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun RouteDirection.getTargetUUIDs</ID>
-    <ID>UnusedPrivateFunction:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun RouteDirectionStop.getRouteTag</ID>
-    <ID>UnusedPrivateFunction:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider$private fun RouteDirectionStop.getTargetUUIDs</ID>
-    <ID>UnusedPrivateFunction:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun Route.getRouteTag</ID>
-    <ID>UnusedPrivateFunction:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun Route.getTargetUUIDs: Map&lt;String, String&gt;</ID>
-    <ID>UnusedPrivateFunction:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun RouteDirection.getDirectionTag</ID>
-    <ID>UnusedPrivateFunction:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun RouteDirection.getRouteTag</ID>
-    <ID>UnusedPrivateFunction:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun RouteDirection.getTargetUUIDs: Map&lt;String, String&gt;</ID>
-    <ID>UnusedPrivateFunction:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun RouteDirectionStop.getDirectionTag</ID>
-    <ID>UnusedPrivateFunction:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider$private fun RouteDirectionStop.getRouteTag</ID>
     <ID>UnusedPrivateProperty:StatusProviderExt.kt:private val StatusProviderContract.dbTableName: String get() = this.statusDbTableName</ID>
     <ID>UseOrEmpty:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$gFeedMessage.takeIf { !outdated }?.entityList?.toVehicles() ?: emptyList()</ID>
-    <ID>UseOrEmpty:PreferencesExt.kt:defaultValue as? Set&lt;String&gt; ?: emptySet()</ID>
-    <ID>UseOrEmpty:PreferencesExt.kt:defaultValue as? String ?: ""</ID>
     <ID>UseOrEmpty:TwitterNewsProvider.kt:TwitterNewsProvider$author?.profileImageUrl ?: ""</ID>
   </CurrentIssues>
 </SmellBaseline>
