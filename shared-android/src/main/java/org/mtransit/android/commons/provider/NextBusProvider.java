@@ -512,8 +512,7 @@ public class NextBusProvider extends MTContentProvider implements
 	private NextBusApi createNextBusApi(@NonNull Context context) {
 		final Retrofit retrofit = NetworkUtils.makeNewRetrofitWithGson(
 				NextBusApi.BASE_HOST_URL,
-				context,
-				false
+				context
 		);
 		return retrofit.create(NextBusApi.class);
 	}
