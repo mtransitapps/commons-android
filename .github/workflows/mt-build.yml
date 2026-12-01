@@ -1,3 +1,4 @@
+# ORIGINAL FILE: https://github.com/mtransitapps/commons/tree/master/shared-submodules
 name: MT build
 on:
   workflow_dispatch: # manual
@@ -7,7 +8,7 @@ on:
       # - '**' # ALL
       - 'master'
       # TODO 'develop', 'main'?
-# gh workflow run mt-build.yml --ref $(git rev-parse --abbrev-ref HEAD)
+# gh workflow run mt-build.yml --ref <branch>
 # gh run list --workflow=mt-build.yml
 jobs:
   MT-MAIN-REPO-BUILD-JOB:
