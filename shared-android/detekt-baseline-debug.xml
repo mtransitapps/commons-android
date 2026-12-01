@@ -23,7 +23,6 @@
     <ID>BackingPropertyNaming:InstagramNewsProvider.kt:InstagramNewsProvider$private val _userNamesTarget: List&lt;String&gt; by lazy { ContentProviderCompat.requireContext(this).resources.getStringArray( R.array.instagram_user_names_target ).toList() }</ID>
     <ID>BackingPropertyNaming:InstagramNewsProvider.kt:InstagramNewsProvider$private var _dbHelper: InstagramNewsDbHelper? = null</ID>
     <ID>BackingPropertyNaming:InstagramNewsProvider.kt:InstagramNewsProvider$private var _instagramApi: InstagramApi? = null</ID>
-    <ID>BackingPropertyNaming:NetworkComponents.kt:NetworkComponents$private var _okHttpClient: OkHttpClient? = null</ID>
     <ID>BackingPropertyNaming:RssNewProviderUtils.kt:RssNewProviderUtils$private var _color: String? = null</ID>
     <ID>BackingPropertyNaming:RssNewProviderUtils.kt:RssNewProviderUtils$private var _encoding: String? = null</ID>
     <ID>BackingPropertyNaming:RssNewProviderUtils.kt:RssNewProviderUtils$private var _feedsAuthorName: List&lt;String&gt;? = null</ID>

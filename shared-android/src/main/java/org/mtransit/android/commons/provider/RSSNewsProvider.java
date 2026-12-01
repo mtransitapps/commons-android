@@ -507,14 +507,21 @@ public class RSSNewsProvider extends NewsProvider {
 		return feedNews;
 	}
 
-	private OkHttpClient okHttpClient = null;
+	@Nullable
+	private volatile OkHttpClient okHttpClient = null;
 
 	@NonNull
 	private OkHttpClient getOkHttpClient(@NonNull Context context, @Nullable SSLSocketFactory sslSocketFactory, @Nullable TrustManagerFactory trustManagerFactory) {
-		if (this.okHttpClient == null) {
-			this.okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context, sslSocketFactory, trustManagerFactory);
+		OkHttpClient okHttpClient = this.okHttpClient;
+		if (okHttpClient != null) return okHttpClient;
+		synchronized (this) {
+			okHttpClient = this.okHttpClient;
+			if (okHttpClient == null) {
+				okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context, false, sslSocketFactory, trustManagerFactory);
+				this.okHttpClient = okHttpClient;
+			}
 		}
-		return this.okHttpClient;
+		return okHttpClient;
 	}
 
 	private static final String PRIVATE_FILE_NAME = "rss.xml";
