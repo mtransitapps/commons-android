@@ -32,6 +32,7 @@ class ProviderConfig private constructor(
         const val TYPE_NEWS_YOUTUBE = "news.youtube"
         const val TYPE_NEWS_RSS = "news.rss"
         const val TYPE_NEWS_INSTAGRAM = "news.instagram"
+        const val TYPE_WINNIPEG_TRANSIT = "winnipeg_transit" // status & news
 
         @Target(
             AnnotationTarget.TYPE,
@@ -43,6 +44,7 @@ class ProviderConfig private constructor(
             TYPE_NEWS_YOUTUBE,
             TYPE_NEWS_RSS,
             TYPE_NEWS_INSTAGRAM,
+            TYPE_WINNIPEG_TRANSIT,
         )
         annotation class ProviderType
 

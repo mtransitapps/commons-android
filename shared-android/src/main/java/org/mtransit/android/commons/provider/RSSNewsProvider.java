@@ -261,7 +261,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 			synchronized (this) {
 				storage = this.storage;
 				if (storage == null) {
-					ProviderConfig imported = getImportedProviderConfig();
+					final ProviderConfig imported = getImportedProviderConfig();
 					storage = new RssStorage(context.getApplicationContext(), imported == null ? null : imported.getAuthorityStoragePrefix());
 					this.storage = storage;
 				}

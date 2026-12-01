@@ -275,7 +275,8 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 		return newsProjectionMap;
 	}
 
-	public static ArrayMap<String, String> getNewNewsProjectionMap(String authority) {
+	@NonNull
+	public static ArrayMap<String, String> getNewNewsProjectionMap(@NonNull String authority) {
 		return SqlUtils.ProjectionMapBuilder.getNew() //
 				.appendValue(SqlUtils.escapeString(authority), Columns.T_NEWS_K_AUTHORITY_META) //
 				.appendTableColumn(NewsDbHelper.T_NEWS, NewsDbHelper.T_NEWS_K_ID, Columns.T_NEWS_K_ID) //
@@ -500,11 +501,11 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 		static final String T_NEWS_SQL_INSERT = getSqlInsertBuilder(T_NEWS).build();
 		static final String T_NEWS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_NEWS);
 
-		public NewsDbHelper(Context context) {
+		public NewsDbHelper(@NonNull Context context) {
 			this(context, DB_NAME, getDbVersion(context));
 		}
 
-		public NewsDbHelper(Context context, String dbName, int dbVersion) {
+		public NewsDbHelper(@NonNull Context context, @NonNull String dbName, int dbVersion) {
 			super(context, dbName, null, dbVersion);
 		}
 

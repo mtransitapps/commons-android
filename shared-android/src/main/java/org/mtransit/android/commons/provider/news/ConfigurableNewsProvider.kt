@@ -10,7 +10,7 @@ import org.mtransit.android.commons.provider.common.ProviderConfig
 import org.mtransit.android.commons.provider.common.ProviderConfigContract
 import org.mtransit.commons.FeatureFlags
 
-abstract class ConfigurableNewsProvider : NewsProvider(), ProviderConfigContract {
+abstract class ConfigurableNewsProvider : NewsProvider() {
 
     @Volatile
     protected var importedProviderConfig: ProviderConfig? = null
@@ -29,7 +29,7 @@ abstract class ConfigurableNewsProvider : NewsProvider(), ProviderConfigContract
 
     override val newsProjectionMap: ArrayMap<String, String> get() = getNewNewsProjectionMap(authority)
 
-    fun configureProviderConfig(config: ProviderConfig) {
+    final override fun configureProviderConfig(config: ProviderConfig) {
         check(importedProviderConfig == null) { "Provider runtime already configured" }
         require(config.schemaVersion == ProviderConfig.SCHEMA_VERSION) { "Unsupported provider config version" }
         require(config.targetAuthority.isNotBlank()) { "Missing news config target authority" }
@@ -48,7 +48,7 @@ abstract class ConfigurableNewsProvider : NewsProvider(), ProviderConfigContract
 
     override val writeDB: SQLiteDatabase get() = getDBHelper().writableDatabase
 
-    open fun closeConfiguredRuntime() {
+    override fun closeConfiguredRuntime() {
         dbHelper?.close()
         dbHelper = null
     }
