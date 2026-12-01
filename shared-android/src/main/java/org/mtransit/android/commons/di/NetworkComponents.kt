@@ -7,14 +7,14 @@ import org.mtransit.android.commons.setupTimeouts
 
 object NetworkComponents {
 
-    private var _okHttpClient: OkHttpClient? = null
-    private var _okHttpClientLarge: OkHttpClient? = null
+    private var okHttpClient: OkHttpClient? = null
+    private var okHttpClientLarge: OkHttpClient? = null
 
     fun getOkHttpClient(context: Context, large: Boolean = false): OkHttpClient {
         return if (large) {
-            _okHttpClientLarge ?: makeOkHttpClient(context, large).also { _okHttpClientLarge = it }
+            okHttpClientLarge ?: makeOkHttpClient(context, large).also { okHttpClientLarge = it }
         } else {
-            _okHttpClient ?: makeOkHttpClient(context, large).also { _okHttpClient = it }
+            okHttpClient ?: makeOkHttpClient(context, large).also { okHttpClient = it }
         }
     }
 
