@@ -598,14 +598,21 @@ public class StmInfoApiProvider extends MTContentProvider implements
 		return LocaleUtils.isFR() ? Locale.FRENCH.getLanguage() : Locale.ENGLISH.getLanguage();
 	}
 
-	private OkHttpClient okHttpClient = null;
+	@Nullable
+	private volatile OkHttpClient okHttpClient = null;
 
 	@NonNull
 	private OkHttpClient getOkHttpClient(@NonNull Context context) {
-		if (this.okHttpClient == null) {
-			this.okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context);
+		OkHttpClient okHttpClient = this.okHttpClient;
+		if (okHttpClient != null) return okHttpClient;
+		synchronized (this) {
+			okHttpClient = this.okHttpClient;
+			if (okHttpClient == null) {
+				okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context);
+				this.okHttpClient = okHttpClient;
+			}
 		}
-		return this.okHttpClient;
+		return okHttpClient;
 	}
 
 	private static final String NORTH = "N";
