@@ -17,17 +17,22 @@ import javax.net.ssl.X509TrustManager
 object NetworkUtils {
 
     const val CONNECT_TIMEOUT_IN_MS = 10_000
-    const val READ_TIMEOUT_IN_MS = 10_000
-    const val WRITE_TIMEOUT_IN_MS = 10_000
-    const val CALL_TIMEOUT_IN_MS = 10_000
+    const val READ_TIMEOUT_IN_MS = 15_000
+    const val WRITE_TIMEOUT_IN_MS = 15_000
+    const val CALL_TIMEOUT_IN_MS = 30_000
+
+    const val CONNECT_TIMEOUT_LARGE_IN_MS = 15_000
+    const val READ_TIMEOUT_LARGE_IN_MS = 30_000
+    const val WRITE_TIMEOUT_LARGE_IN_MS = 30_000
+    const val CALL_TIMEOUT_LARGE_IN_MS = 300_000 // 5 min
 
     const val HTTP_LOG_TAG = "HTTP"
 
     @JvmStatic
     @JvmOverloads
-    fun setupUrlConnection(urlConnection: URLConnection, factor: Int = 1) {
-        urlConnection.connectTimeout = CONNECT_TIMEOUT_IN_MS * factor
-        urlConnection.readTimeout = READ_TIMEOUT_IN_MS * factor
+    fun setupUrlConnection(urlConnection: URLConnection, large: Boolean = false) {
+        urlConnection.connectTimeout = if (large) CONNECT_TIMEOUT_LARGE_IN_MS else CONNECT_TIMEOUT_IN_MS
+        urlConnection.readTimeout = if (large) READ_TIMEOUT_LARGE_IN_MS else READ_TIMEOUT_IN_MS
     }
 
     @JvmStatic
@@ -57,11 +62,12 @@ object NetworkUtils {
     @JvmStatic
     fun makeNewOkHttpClientWithInterceptor(
         context: Context?,
+        large: Boolean = false,
         sslSocketFactory: SSLSocketFactory? = null,
         trustManagerFactory: TrustManagerFactory? = null,
     ): OkHttpClient {
         return OkHttpClient().newBuilder()
-            .setupTimeouts()
+            .setupTimeouts(large)
             .setupDefaultInterceptors(context)
             .apply {
                 if (sslSocketFactory != null && trustManagerFactory != null) {
@@ -78,7 +84,8 @@ object NetworkUtils {
     fun makeNewRetrofitWithGson(
         baseHostUrl: String,
         context: Context? = null,
-        okHttpClient: OkHttpClient = makeNewOkHttpClientWithInterceptor(context),
+        large: Boolean = false,
+        okHttpClient: OkHttpClient = makeNewOkHttpClientWithInterceptor(context, large),
         dateFormat: String? = null,
         gsonBuilder: GsonBuilder = GsonBuilder().apply {
             dateFormat?.let { this.setDateFormat(it) }
@@ -92,14 +99,14 @@ object NetworkUtils {
         .build()
 
     @JvmStatic
-    fun setupTimeouts(okhttpBuild: OkHttpClient.Builder) = okhttpBuild.apply {
-        connectTimeout(CONNECT_TIMEOUT_IN_MS.toLong(), TimeUnit.MILLISECONDS)
-        readTimeout(READ_TIMEOUT_IN_MS.toLong(), TimeUnit.MILLISECONDS)
-        writeTimeout(WRITE_TIMEOUT_IN_MS.toLong(), TimeUnit.MILLISECONDS)
-        callTimeout(CALL_TIMEOUT_IN_MS.toLong(), TimeUnit.MILLISECONDS)
+    fun setupTimeouts(okhttpBuild: OkHttpClient.Builder, large: Boolean = false) = okhttpBuild.apply {
+        connectTimeout((if (large) CONNECT_TIMEOUT_LARGE_IN_MS else CONNECT_TIMEOUT_IN_MS).toLong(), TimeUnit.MILLISECONDS)
+        readTimeout((if (large) READ_TIMEOUT_LARGE_IN_MS else READ_TIMEOUT_IN_MS).toLong(), TimeUnit.MILLISECONDS)
+        writeTimeout((if (large) WRITE_TIMEOUT_LARGE_IN_MS else WRITE_TIMEOUT_IN_MS).toLong(), TimeUnit.MILLISECONDS)
+        callTimeout((if (large) CALL_TIMEOUT_LARGE_IN_MS else CALL_TIMEOUT_IN_MS).toLong(), TimeUnit.MILLISECONDS)
     }
 }
 
-fun OkHttpClient.Builder.setupTimeouts() = NetworkUtils.setupTimeouts(this)
+fun OkHttpClient.Builder.setupTimeouts(large: Boolean = false) = NetworkUtils.setupTimeouts(this, large)
 
 fun OkHttpClient.Builder.setupDefaultInterceptors(context: Context?): OkHttpClient.Builder = NetworkUtils.setupDefaultInterceptors(this, context)

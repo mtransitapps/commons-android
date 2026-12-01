@@ -875,14 +875,22 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		HASH_DATE_FORMATTER = dateFormatter;
 	}
 
-	private OkHttpClient okHttpClient = null;
+	@Nullable
+	private volatile OkHttpClient okHttpClient = null;
 
 	@NonNull
 	public OkHttpClient getOkHttpClient(@NonNull Context context) {
-		if (this.okHttpClient == null) {
-			this.okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context);
+		OkHttpClient okHttpClient = this.okHttpClient;
+		if (okHttpClient != null) return okHttpClient;
+		synchronized (this) {
+			okHttpClient = this.okHttpClient;
+			if (okHttpClient == null) {
+				final boolean large = true; // protobuf files can be large for big agencies
+				okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context, large);
+				this.okHttpClient = okHttpClient;
+			}
 		}
-		return this.okHttpClient;
+		return okHttpClient;
 	}
 
 	private static final String ALERTS_LOG_TAG = GTFSRealTimeServiceAlertsProvider.getLOG_TAG();

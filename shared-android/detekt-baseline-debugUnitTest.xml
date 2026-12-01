@@ -18,6 +18,7 @@
     <ID>CyclomaticComplexMethod:GBFSv30ApiTests.kt:GBFSv30ApiTests$@Test fun test_vehicle_types_json_parsing</ID>
     <ID>CyclomaticComplexMethod:ScheduleExtTests.kt:ScheduleExtTests$@Test fun test_updateDepartureForRealTime</ID>
     <ID>CyclomaticComplexMethod:ScheduleExtTests.kt:ScheduleExtTests$@Test fun test_updateForRealTime_w_arrival</ID>
+    <ID>ForbiddenImport:TwitterDateAdapterTest.kt:import com.google.gson.JsonPrimitive</ID>
     <ID>LargeClass:GBFSv30ApiTests.kt:GBFSv30ApiTests</ID>
     <ID>LargeClass:GTFSRealTimeTripUpdatesProviderTests.kt:GTFSRealTimeTripUpdatesProviderTests</ID>
     <ID>LongMethod:GBFSv21ApiTests.kt:GBFSv21ApiTests$@Test fun test_station_information_json_parsing_virtual_station</ID>
