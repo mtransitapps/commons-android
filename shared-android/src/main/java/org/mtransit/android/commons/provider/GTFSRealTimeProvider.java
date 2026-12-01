@@ -880,7 +880,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@NonNull
 	public OkHttpClient getOkHttpClient(@NonNull Context context) {
 		if (this.okHttpClient == null) {
-			this.okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context);
+			final boolean large = true; // protobuf files can be large for big agencies
+			this.okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context, large);
 		}
 		return this.okHttpClient;
 	}

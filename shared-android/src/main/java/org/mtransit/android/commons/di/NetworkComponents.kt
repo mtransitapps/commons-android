@@ -9,13 +9,13 @@ object NetworkComponents {
 
     private var _okHttpClient: OkHttpClient? = null
 
-    fun getOkHttpClient(context: Context): OkHttpClient {
-        return _okHttpClient ?: makeOkHttpClient(context).also { _okHttpClient = it }
+    fun getOkHttpClient(context: Context, large: Boolean = false): OkHttpClient {
+        return _okHttpClient ?: makeOkHttpClient(context, large).also { _okHttpClient = it }
     }
 
-    private fun makeOkHttpClient(context: Context) =
+    private fun makeOkHttpClient(context: Context, large: Boolean = false) =
         OkHttpClient.Builder()
-            .setupTimeouts()
+            .setupTimeouts(large)
             .setupDefaultInterceptors(context)
             .build()
 }

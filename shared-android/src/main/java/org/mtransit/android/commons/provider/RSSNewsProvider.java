@@ -512,7 +512,7 @@ public class RSSNewsProvider extends NewsProvider {
 	@NonNull
 	private OkHttpClient getOkHttpClient(@NonNull Context context, @Nullable SSLSocketFactory sslSocketFactory, @Nullable TrustManagerFactory trustManagerFactory) {
 		if (this.okHttpClient == null) {
-			this.okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context, sslSocketFactory, trustManagerFactory);
+			this.okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context, false, sslSocketFactory, trustManagerFactory);
 		}
 		return this.okHttpClient;
 	}
