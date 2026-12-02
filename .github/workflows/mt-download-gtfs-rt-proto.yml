@@ -24,8 +24,8 @@ jobs:
           # GHA is popular so it hits Cloudflare[-like] limit (HTTP 403) / protections (HTML: Just a moment...)
           URL="https://gtfs.org/documentation/realtime/gtfs-realtime.proto";
           URL="https://raw.githubusercontent.com/google/transit/refs/heads/master/gtfs-realtime/proto/gtfs-realtime.proto";
-          NEW_FILE="src/main/proto/gtfs-realtime.proto";
-          LAST_FILE="src/main/proto/gtfs-realtime.proto";
+          NEW_FILE="shared-android/src/main/proto/gtfs-realtime.proto";
+          LAST_FILE="shared-android/src/main/proto/gtfs-realtime.proto";
           # --time-cond "${LAST_FILE}" \
           curl \
             --verbose \
@@ -55,4 +55,4 @@ jobs:
           branch: update_gtfs_rt_proto_${{ env.MT_BASE_BRANCH }}
           base: ${{ env.MT_BASE_BRANCH }}
           add-paths: |
-            src/main/proto/gtfs-realtime.proto
+            shared-android/src/main/proto/gtfs-realtime.proto
