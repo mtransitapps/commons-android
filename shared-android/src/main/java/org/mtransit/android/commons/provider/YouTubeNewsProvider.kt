@@ -148,6 +148,7 @@ class YouTubeNewsProvider : ConfigurableNewsProvider() {
         }
         return ProviderConfig.create(
             type = ProviderConfig.TYPE_YOUTUBE,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
             authority = _authority,
             targetAuthority = target.orEmpty(),
             params = sharedJson.encodeToJsonElement(config).jsonObject,

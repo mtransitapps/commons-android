@@ -75,6 +75,7 @@ data class RssNewsConfig(
         @JvmStatic
         fun RssNewsConfig.toProviderConfig(authority: String, targetAuthority: String) = ProviderConfig.create(
             type = ProviderConfig.TYPE_RSS,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,

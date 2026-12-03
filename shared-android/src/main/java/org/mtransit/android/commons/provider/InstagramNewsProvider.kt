@@ -128,6 +128,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
         }
         return ProviderConfig.create(
             type = ProviderConfig.TYPE_INSTAGRAM,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
             authority = _authority,
             targetAuthority = target.orEmpty(),
             params = sharedJson.encodeToJsonElement(config).jsonObject,

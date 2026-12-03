@@ -206,6 +206,7 @@ class TwitterNewsProvider : ConfigurableNewsProvider() {
         }
         return ProviderConfig.create(
             type = ProviderConfig.TYPE_TWITTER,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
             authority = _authority,
             targetAuthority = target.orEmpty(),
             params = sharedJson.encodeToJsonElement(config).jsonObject,

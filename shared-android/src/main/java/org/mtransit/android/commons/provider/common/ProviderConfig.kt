@@ -15,6 +15,8 @@ class ProviderConfig private constructor(
     val schemaVersion: Int,
     @SerialName("type")
     val type: String,
+    @SerialName("capabilities")
+    val capabilities: Set<@ProviderCapability String>,
     @SerialName("authority")
     val authority: String,
     @SerialName("target_authority")
@@ -33,7 +35,7 @@ class ProviderConfig private constructor(
         const val TYPE_RSS = "rss"
         const val TYPE_INSTAGRAM = "instagram"
         const val TYPE_WINNIPEG_TRANSIT = "winnipeg_transit" // status & news
-        const val TYPE_GTFS_REAL_TIME = "gtfs_rt" // vehicle locations (status & service updates still from module)
+        const val TYPE_GTFS_REAL_TIME = "gtfs_rt" // vehicle locations & service updates (status still from module)
         const val TYPE_NEXT_BUS = "next_bus" // vehicle locations (status & service updates still from module)
 
         @Target(
@@ -52,9 +54,33 @@ class ProviderConfig private constructor(
         )
         annotation class ProviderType
 
+        const val CAPABILITY_AGENCY = "agency_provider"
+        const val CAPABILITY_POI = "poi_provider"
+        const val CAPABILITY_RTS = "rts_provider"
+        const val CAPABILITY_STATUS = "status_provider"
+        const val CAPABILITY_SCHEDULE = "schedule_provider"
+        const val CAPABILITY_SERVICE_UPDATE = "service_update_provider"
+        const val CAPABILITY_VEHICLE_LOCATION = "vehicle_location_provider"
+        const val CAPABILITY_NEWS = "news_provider"
+
+        @Target(AnnotationTarget.TYPE, AnnotationTarget.VALUE_PARAMETER)
+        @Retention(AnnotationRetention.SOURCE)
+        @StringDef(
+            CAPABILITY_AGENCY,
+            CAPABILITY_POI,
+            CAPABILITY_RTS,
+            CAPABILITY_STATUS,
+            CAPABILITY_SCHEDULE,
+            CAPABILITY_SERVICE_UPDATE,
+            CAPABILITY_VEHICLE_LOCATION,
+            CAPABILITY_NEWS,
+        )
+        annotation class ProviderCapability
+
         @JvmStatic
         fun create(
             @ProviderType type: String,
+            capabilities: Set<@ProviderCapability String>,
             authority: String,
             targetAuthority: String,
             params: JsonObject,
@@ -63,6 +89,7 @@ class ProviderConfig private constructor(
         ): ProviderConfig = ProviderConfig(
             schemaVersion = SCHEMA_VERSION,
             type = type,
+            capabilities = capabilities,
             authority = authority,
             targetAuthority = targetAuthority,
             params = params,

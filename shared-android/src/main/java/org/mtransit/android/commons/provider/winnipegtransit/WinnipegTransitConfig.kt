@@ -54,6 +54,7 @@ data class WinnipegTransitConfig(
         @JvmStatic
         fun WinnipegTransitConfig.toProviderConfig(authority: String, targetAuthority: String, apiKey: String) = ProviderConfig.create(
             type = ProviderConfig.TYPE_WINNIPEG_TRANSIT,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,

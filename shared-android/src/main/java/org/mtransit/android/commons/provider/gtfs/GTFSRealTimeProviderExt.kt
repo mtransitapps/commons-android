@@ -35,7 +35,6 @@ val GTFSRealTimeProvider.targetAuthority get() = getTARGET_AUTHORITY(requireCont
 
 fun GTFSRealTimeProvider.parseAgencyId(es: GEntitySelector) = es.optAgencyIdNotEmpty?.let { parseAgencyId(it) }
 fun GTFSRealTimeProvider.parseAgencyId(gAgencyId: String) = gAgencyId.originalIdToId(agencyIdCleanupPattern)
-private val GTFSRealTimeProvider.agencyIdCleanupPattern get() = getAgencyIdCleanupPattern(requireContextCompat())
 
 fun GTFSRealTimeProvider.parseRouteId(es: GEntitySelector) = es.optRouteIdNotEmpty?.let { parseRouteId(it) }
 fun GTFSRealTimeProvider.parseRouteId(td: GTripDescriptor) = td.optRouteIdNotEmpty?.let { parseRouteId(it) }
@@ -48,7 +47,6 @@ fun GTFSRealTimeProvider.parseTripId(gTripId: String) = gTripId.originalIdToId(t
 fun GTFSRealTimeProvider.parseStopId(stu: GTUStopTimeUpdate) = stu.optStopIdNotEmpty?.let { parseStopId(it) }
 fun GTFSRealTimeProvider.parseStopId(es: GEntitySelector) = es.optStopIdNotEmpty?.let { parseStopId(it) }
 fun GTFSRealTimeProvider.parseStopId(gStopId: String) = gStopId.originalIdToHash(stopIdCleanupPattern)
-private val GTFSRealTimeProvider.stopIdCleanupPattern get() = getStopIdCleanupPattern(requireContextCompat())
 
 val GTFSRealTimeProvider.storage get() = getStorage(requireContextCompat())
 

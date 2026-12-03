@@ -41,7 +41,6 @@ import org.mtransit.android.commons.data.Route;
 import org.mtransit.android.commons.data.ServiceUpdate;
 import org.mtransit.android.commons.data.ServiceUpdates;
 import org.mtransit.android.commons.data.Stop;
-import org.mtransit.android.commons.provider.agency.AgencyUtils;
 import org.mtransit.android.commons.provider.common.ConfigurableProvider;
 import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
@@ -129,9 +128,14 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private static UriMatcher getNewImportedUriMatcher(String authority) {
+	private static UriMatcher getNewImportedUriMatcher(String authority, @NonNull GtfsRealTimeConfig config) {
 		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
-		VehicleLocationProvider.append(URI_MATCHER, authority); // imported config only for vehicle locations (for now)
+		if (config.getSupportsServiceUpdates()) {
+			ServiceUpdateProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getSupportsVehicleLocations()) {
+			VehicleLocationProvider.append(URI_MATCHER, authority);
+		}
 		return URI_MATCHER;
 	}
 
@@ -192,7 +196,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 				getAGENCY_URL_TOKEN(context),
 				getAGENCY_URL_SECRET(context),
 				getAGENCY_URL_HEADER_VALUES(context),
-				getAGENCY_VEHICLE_POSITIONS_URL_CACHED(context)
+				getAGENCY_VEHICLE_POSITIONS_URL_CACHED(context),
+				getAGENCY_SERVICE_ALERTS_URL_CACHED(context)
 		);
 	}
 
@@ -216,9 +221,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
 			final String authority = getAUTHORITY(context);
-			final boolean imported = this.importedProviderConfig != null;
-			final UriMatcher newUriMatcher = imported ? getNewImportedUriMatcher(authority) : getNewUriMatcher(authority);
-			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported) {
+			final GtfsRealTimeConfig imported = getImportedConfig();
+			final UriMatcher newUriMatcher = imported == null ? getNewUriMatcher(authority) : getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
 				ProviderConfigContract.append(newUriMatcher, authority);
 			}
 			uriMatcher = newUriMatcher;
@@ -256,48 +261,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
 		return authorityUri;
-	}
-
-	@Nullable
-	private String agencyBoldWords = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getAGENCY_BOLD_WORDS(@NonNull Context context) {
-		if (agencyBoldWords == null) {
-			agencyBoldWords = context.getResources().getString(R.string.gtfs_real_time_agency_bold_words);
-		}
-		return agencyBoldWords;
-	}
-
-	@Nullable
-	private java.util.List<String> agencyExtraLanguages = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getAGENCY_EXTRA_LANGUAGES(@NonNull Context context) {
-		if (agencyExtraLanguages == null) {
-			agencyExtraLanguages = Arrays.asList(context.getResources().getStringArray(R.array.gtfs_real_time_agency_extra_languages));
-		}
-		return agencyExtraLanguages;
-	}
-
-	@Nullable
-	private java.util.List<String> agencyExtraBoldWords = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getAGENCY_EXTRA_BOLD_WORDS(@NonNull Context context) {
-		if (agencyExtraBoldWords == null) {
-			agencyExtraBoldWords = Arrays.asList(context.getResources().getStringArray(R.array.gtfs_real_time_agency_extra_bold_words));
-		}
-		return agencyExtraBoldWords;
 	}
 
 	@Nullable
@@ -364,20 +327,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private String agencyServiceAlertsUrl = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getAGENCY_SERVICE_ALERTS_URL(@NonNull Context context) {
-		if (agencyServiceAlertsUrl == null) {
-			agencyServiceAlertsUrl = context.getResources().getString(R.string.gtfs_real_time_agency_service_alerts_url);
-		}
-		return agencyServiceAlertsUrl;
-	}
-
-	@Nullable
 	private String agencyServiceAlertsUrlCached = null;
 
 	/**
@@ -386,7 +335,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@NonNull
 	private String getAGENCY_SERVICE_ALERTS_URL_CACHED(@NonNull Context context) {
 		if (agencyServiceAlertsUrlCached == null) {
-			agencyServiceAlertsUrlCached = context.getResources().getString(R.string.gtfs_real_time_agency_service_alerts_url_cached);
+			final ProviderConfig imported = this.importedProviderConfig;
+			agencyServiceAlertsUrlCached = imported != null ? GtfsRealTimeConfig.getServiceAlertsUrlCached(imported)
+					: context.getResources().getString(R.string.gtfs_real_time_agency_service_alerts_url_cached);
 		}
 		return agencyServiceAlertsUrlCached;
 	}
@@ -464,20 +415,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private String agencyIdCleanupRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getAGENCY_ID_CLEANUP_REGEX(@NonNull Context context) {
-		if (agencyIdCleanupRegex == null) {
-			agencyIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_agency_id_cleanup_regex); // do not change to avoid breaking compat w/ old modules
-		}
-		return agencyIdCleanupRegex;
-	}
-
-	@Nullable
 	private String serviceIdCleanupRegex = null;
 
 	/**
@@ -489,75 +426,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 			serviceIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_service_id_cleanup_regex); // do not change to avoid breaking compat w/ old modules
 		}
 		return serviceIdCleanupRegex;
-	}
-
-	@Nullable
-	private String stopIdCleanupRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getSTOP_ID_CLEANUP_REGEX(@NonNull Context context) {
-		if (stopIdCleanupRegex == null) {
-			stopIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_stop_id_cleanup_regex); // do not change to avoid breaking compat w/ old modules
-		}
-		return stopIdCleanupRegex;
-	}
-
-	@Nullable
-	private String agencyTimeRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getAGENCY_TIME_REGEX(@NonNull Context context) {
-		if (agencyTimeRegex == null) {
-			agencyTimeRegex = context.getResources().getString(R.string.gtfs_real_time_agency_time_regex);
-		}
-		return agencyTimeRegex;
-	}
-
-	@Nullable
-	private String agencyTimeHourFormat = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getAGENCY_TIME_HOUR_FORMAT(@NonNull Context context) {
-		if (agencyTimeHourFormat == null) {
-			agencyTimeHourFormat = context.getResources().getString(R.string.gtfs_real_time_agency_time_hour_format);
-		}
-		return agencyTimeHourFormat;
-	}
-
-	@Nullable
-	private String agencyTimeMinuteFormat = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getAGENCY_TIME_MINUTE_FORMAT(@NonNull Context context) {
-		if (agencyTimeMinuteFormat == null) {
-			agencyTimeMinuteFormat = context.getResources().getString(R.string.gtfs_real_time_agency_time_minute_format);
-		}
-		return agencyTimeMinuteFormat;
-	}
-
-	@Nullable
-	private String agencyTimeAmPmFormat = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	private String getAGENCY_TIME_AM_PM_FORMAT(@NonNull Context context) {
-		if (agencyTimeAmPmFormat == null) {
-			agencyTimeAmPmFormat = context.getResources().getString(R.string.gtfs_real_time_agency_time_ampm_format);
-		}
-		return agencyTimeAmPmFormat;
 	}
 
 	@Override
@@ -695,6 +563,18 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@Override
 	public String getServiceUpdateDbTableName() {
 		return GTFSRealTimeDbHelper.T_GTFS_REAL_TIME_SERVICE_UPDATE;
+	}
+
+	@Nullable
+	private volatile Boolean serviceUpdateTripIdsOutOfSync = null;
+
+	@Nullable
+	public Boolean getServiceUpdateTripIdsOutOfSync() {
+		return this.serviceUpdateTripIdsOutOfSync;
+	}
+
+	public void setServiceUpdateTripIdsOutOfSync(@Nullable Boolean serviceUpdateTripIdsOutOfSync) {
+		this.serviceUpdateTripIdsOutOfSync = serviceUpdateTripIdsOutOfSync;
 	}
 
 	@Override
@@ -857,8 +737,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private String getAgencyServiceAlertsUrlString(@NonNull Context context, @NonNull String token) {
-		return formatUrl(getAGENCY_SERVICE_ALERTS_URL(context), token);
+	private String getAgencyServiceAlertsUrlString(@NonNull String token) {
+		return formatUrl(getConfig().getServiceAlertsUrl(), token);
 	}
 
 	private static final TimeZone UTC_TZ = TimeZone.getTimeZone("UTC");
@@ -899,7 +779,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 					this,
 					context,
 					getAGENCY_SERVICE_ALERTS_URL_CACHED(context),
-					token -> getAgencyServiceAlertsUrlString(context, token)
+					this::getAgencyServiceAlertsUrlString
 			);
 			if (urlRequest == null) return null;
 			try (Response response = getOkHttpClient(context).newCall(urlRequest).execute()) {
@@ -910,7 +790,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 					final long newLastUpdateInMs = TimeUtils.currentTimeMillis();
 					final ServiceUpdates serviceUpdates = new ServiceUpdates();
 					final String sourceLabel = SourceUtils.getSourceLabel( // always use source from official API
-							getAgencyServiceAlertsUrlString(context, "T")
+							getAgencyServiceAlertsUrlString("T")
 					);
 					final boolean ignoreDirection = getConfig().getIgnoreDirection();
 					try {
@@ -930,7 +810,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 							if (Constants.DEBUG) {
 								MTLog.d(ALERTS_LOG_TAG, "loadAgencyServiceUpdateDataFromWWW() > GTFS - [%s] %s", feedEntityId, GtfsRealtimeExt.toStringExt(gAlert));
 							}
-							final ServiceUpdates alertsServiceUpdates = processAlerts(context, sourceLabel, feedEntityId, newLastUpdateInMs, gAlert, ignoreDirection);
+							final ServiceUpdates alertsServiceUpdates = processAlerts(sourceLabel, feedEntityId, newLastUpdateInMs, gAlert, ignoreDirection);
 							if (alertsServiceUpdates != null && !alertsServiceUpdates.isEmpty()) {
 								serviceUpdates.addAll(alertsServiceUpdates);
 							}
@@ -1006,7 +886,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 
 	@Nullable
 	private ServiceUpdates processAlerts(
-			@NonNull Context context,
 			@NonNull String sourceLabel,
 			@Nullable String feedEntityId,
 			long newLastUpdateInMs,
@@ -1065,7 +944,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 			final Integer severity = targetUUIDSeverities.get(targetUUID);
 			for (String language : languages) {
 				final ServiceUpdate newServiceUpdate = generateNewServiceUpdate(
-						context,
 						sourceLabel,
 						feedEntityId,
 						newLastUpdateInMs,
@@ -1089,11 +967,12 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private Cleaner boldWords = null;
 
 	@Nullable
-	private Cleaner getBoldWords(@NonNull Context context) {
+	private Cleaner getBoldWords() {
 		if (boldWords == null) {
 			try {
-				if (!getAGENCY_BOLD_WORDS(context).isEmpty()) {
-					boldWords = new Cleaner(getAGENCY_BOLD_WORDS(context), true);
+				final String regex = getConfig().getAgencyBoldWords();
+				if (!regex.isEmpty()) {
+					boldWords = new Cleaner(regex, true);
 				}
 			} catch (Exception e) {
 				MTLog.w(ALERTS_LOG_TAG, e, "Error while compiling bold words regex!");
@@ -1107,12 +986,14 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private final ArrayMap<String, Cleaner> extraBoldWords = new ArrayMap<>();
 
 	@Nullable
-	private Cleaner getExtraBoldWords(@NonNull Context context, String language) {
+	private Cleaner getExtraBoldWords(String language) {
 		if (!extraBoldWords.containsKey(language)) {
 			try {
-				final int index = getAGENCY_EXTRA_LANGUAGES(context).indexOf(language);
-				if (index >= 0 && index < getAGENCY_EXTRA_BOLD_WORDS(context).size()) {
-					final String regex = getAGENCY_EXTRA_BOLD_WORDS(context).get(index);
+				final GtfsRealTimeConfig config = getConfig();
+				final int index = config.getAgencyExtraLanguages().indexOf(language);
+				final List<String> regexes = config.getAgencyExtraBoldWords();
+				if (index >= 0 && index < regexes.size()) {
+					final String regex = regexes.get(index);
 					if (!regex.isEmpty()) {
 						extraBoldWords.put(language, new Cleaner(regex, true));
 					}
@@ -1126,16 +1007,15 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private Cleaner getBoldWords(@NonNull Context context, String language) {
+	private Cleaner getBoldWords(String language) {
 		if (DEFAULT_LANGUAGE.equals(language)) {
-			return getBoldWords(context); // EN = default
+			return getBoldWords(); // EN = default
 		}
-		return getExtraBoldWords(context, language); // FR...
+		return getExtraBoldWords(language); // FR...
 	}
 
 	@NonNull
 	private ServiceUpdate generateNewServiceUpdate(
-			@NonNull Context context,
 			@NonNull String sourceLabel,
 			@Nullable String feedEntityId,
 			long newLastUpdateInMs,
@@ -1152,7 +1032,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		final String header = headerTexts.get(language);
 		final String description = descriptionTexts.get(language);
 		final String url = urlTexts.get(language);
-		final Cleaner boldWords = getBoldWords(context, language);
+		final Cleaner boldWords = getBoldWords(language);
 		final String replacement = ServiceUpdateCleaner.getReplacement(severity);
 		String textHtml = description;
 		if (textHtml != null) {
@@ -1209,12 +1089,11 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private Cleaner agencyCleanTime = null;
 
 	@Nullable
-	private Cleaner getAgencyCleanTime(@NonNull Context context) {
-		if (TextUtils.isEmpty(getAGENCY_TIME_REGEX(context))) {
-			return null;
-		}
+	private Cleaner getAgencyCleanTime() {
 		if (agencyCleanTime == null) {
-			agencyCleanTime = Cleaner.compile(getAGENCY_TIME_REGEX(context));
+			final String regex = getConfig().getAgencyTimeRegex();
+			if (regex.isEmpty()) return null;
+			agencyCleanTime = Cleaner.compile(regex);
 		}
 		return agencyCleanTime;
 	}
@@ -1225,19 +1104,19 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private static final String COLON = ":";
 
 	@Nullable
-	private ThreadSafeDateFormatter getTimeParser(@NonNull Context context) {
+	private ThreadSafeDateFormatter getTimeParser() {
 		if (timeParser == null) {
 			try {
-				if (TextUtils.isEmpty(getAGENCY_TIME_HOUR_FORMAT(context)) || TextUtils.isEmpty(getAGENCY_TIME_MINUTE_FORMAT(context))) {
+				final GtfsRealTimeConfig config = getConfig();
+				if (config.getAgencyTimeHourFormat().isEmpty() || config.getAgencyTimeMinuteFormat().isEmpty() || config.getAgencyTimeZone().isEmpty()) {
 					return null;
 				}
-				String formatter = getAGENCY_TIME_HOUR_FORMAT(context) + COLON + getAGENCY_TIME_MINUTE_FORMAT(context);
-				if (!TextUtils.isEmpty(getAGENCY_TIME_AM_PM_FORMAT(context))) {
-					formatter += StringUtils.SPACE_STRING + getAGENCY_TIME_AM_PM_FORMAT(context);
+				String formatter = config.getAgencyTimeHourFormat() + COLON + config.getAgencyTimeMinuteFormat();
+				if (!config.getAgencyTimeAmPmFormat().isEmpty()) {
+					formatter += StringUtils.SPACE_STRING + config.getAgencyTimeAmPmFormat();
 				}
 				timeParser = new ThreadSafeDateFormatter(formatter, Locale.ENGLISH);
-				final String agencyTimeZoneId = AgencyUtils.getAgencyTimeZoneId(context);
-				timeParser.setTimeZone(TimeZone.getTimeZone(agencyTimeZoneId));
+				timeParser.setTimeZone(TimeZone.getTimeZone(config.getAgencyTimeZone()));
 			} catch (Exception e) {
 				MTLog.w(ALERTS_LOG_TAG, e, "Error while initializing time formatter!");
 				timeParser = null;
@@ -1251,8 +1130,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		if (TextUtils.isEmpty(html)) {
 			return html;
 		}
-		final Cleaner agencyCleanTime = getAgencyCleanTime(context);
-		ThreadSafeDateFormatter timeParser = getTimeParser(context);
+		final Cleaner agencyCleanTime = getAgencyCleanTime();
+		final ThreadSafeDateFormatter timeParser = getTimeParser();
 		if (agencyCleanTime == null || timeParser == null) {
 			return html;
 		}
@@ -1315,9 +1194,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private boolean agencyIdCleanupPatternSet = false;
 
 	@Nullable
-	public Pattern getAgencyIdCleanupPattern(@NonNull Context context) {
+	public Pattern getAgencyIdCleanupPattern() {
 		if (this.agencyIdCleanupPattern == null && !agencyIdCleanupPatternSet) {
-			this.agencyIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getAGENCY_ID_CLEANUP_REGEX(context));
+			this.agencyIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getConfig().getAgencyIdCleanupRegex());
 			this.agencyIdCleanupPatternSet = true;
 		}
 		return this.agencyIdCleanupPattern;
@@ -1372,9 +1251,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private boolean stopIdCleanupPatternSet = false;
 
 	@Nullable
-	public Pattern getStopIdCleanupPattern(@NonNull Context context) {
+	public Pattern getStopIdCleanupPattern() {
 		if (this.stopIdCleanupPattern == null && !stopIdCleanupPatternSet) {
-			this.stopIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getSTOP_ID_CLEANUP_REGEX(context));
+			this.stopIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getConfig().getStopIdCleanupRegex());
 			this.stopIdCleanupPatternSet = true;
 		}
 		return this.stopIdCleanupPattern;

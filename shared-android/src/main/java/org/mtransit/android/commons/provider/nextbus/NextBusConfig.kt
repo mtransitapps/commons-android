@@ -69,6 +69,7 @@ data class NextBusConfig(
             targetAuthority: String,
         ) = ProviderConfig.create(
             type = ProviderConfig.TYPE_NEXT_BUS,
+            capabilities = setOf(ProviderConfig.CAPABILITY_VEHICLE_LOCATION),
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,
