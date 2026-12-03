@@ -224,6 +224,7 @@ class GTFSRealTimeTripUpdatesProviderTests {
         }
         val provider: GTFSRealTimeProvider = mock {
             on { requireContextCompat() } doReturn context
+            on { getConfig() } doReturn mock { }
         }
         return provider.processRDTripUpdates(
             gTripUpdates = updates.map { TRIP_ID to it },

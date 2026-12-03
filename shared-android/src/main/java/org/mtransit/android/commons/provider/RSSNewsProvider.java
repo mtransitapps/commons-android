@@ -162,7 +162,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 	 */
 	@Override
 	public int getCurrentDbVersion() {
-		return RSSNewsDbHelper.Companion.getDbVersion(requireContextCompat());
+		return RSSNewsDbHelper.getRssDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -171,7 +171,7 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 	@NonNull
 	@Override
 	public NewsDbHelper getNewDbHelper(@NonNull Context context) {
-		ProviderConfig imported = getImportedProviderConfig();
+		final ProviderConfig imported = getImportedProviderConfig();
 		return new RSSNewsDbHelper(context.getApplicationContext(), getStorage(context),
 				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}

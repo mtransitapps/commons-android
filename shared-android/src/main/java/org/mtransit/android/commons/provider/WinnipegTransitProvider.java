@@ -33,7 +33,6 @@ import org.mtransit.android.commons.data.POIStatus;
 import org.mtransit.android.commons.data.RouteDirectionStop;
 import org.mtransit.android.commons.data.Schedule;
 import org.mtransit.android.commons.data.ScheduleStatusFilter;
-import org.mtransit.android.commons.provider.common.ConfigurableProvider;
 import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
 import org.mtransit.android.commons.provider.common.ProviderConfig;
@@ -155,9 +154,8 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 		if (uriMatcher == null) {
 			final String authority = getAUTHORITY(context);
 			final UriMatcher newUriMatcher = getNewUriMatcher(authority);
-			//noinspection ConstantValue
 			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || this.importedProviderConfig != null) {
-				ProviderConfigContract.Companion.append(newUriMatcher, authority);
+				ProviderConfigContract.append(newUriMatcher, authority);
 			}
 			uriMatcher = newUriMatcher;
 		}
@@ -698,7 +696,7 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return WinnipegTransitDbHelper.getDbVersion(requireContextCompat());
+		return WinnipegTransitDbHelper.getWinnipegTransitDbVersion(requireContextCompat());
 	}
 
 	/**

@@ -11,7 +11,7 @@ class RSSNewsDbHelper @JvmOverloads constructor(
     private val storage: RssStorage,
     private val dbNamePrefix: String? = null,
     private val dbName: String = dbNamePrefix?.let { "${it}_$DB_NAME" } ?: DB_NAME,
-    dbVersion: Int = getDbVersion(context),
+    dbVersion: Int = getRssDbVersion(context),
 ) : NewsDbHelper(context, dbName, dbVersion) {
 
     companion object {
@@ -33,7 +33,8 @@ class RSSNewsDbHelper @JvmOverloads constructor(
         /**
          * Override if multiple [RSSNewsDbHelper] in same app.
          */
-        fun getDbVersion(context: Context): Int {
+        @JvmStatic
+        fun getRssDbVersion(context: Context): Int {
             if (dbVersion < 0) {
                 dbVersion = context.resources.getInteger(R.integer.rss_db_version)
                 dbVersion++ // add news articles images URLs do DB -> FORCE DB update

@@ -117,7 +117,7 @@ class YouTubeNewsProvider : ConfigurableNewsProvider() {
     private var youTubeConfig: YouTubeNewsConfig? = null
 
     override fun configureNewsConfig(config: ProviderConfig) {
-        require(config.type == ProviderConfig.TYPE_NEWS_YOUTUBE) { "Unsupported YouTube config type" }
+        require(config.type == ProviderConfig.TYPE_YOUTUBE) { "Unsupported YouTube config type" }
         youTubeConfig = sharedJson.decodeFromJsonElement<YouTubeNewsConfig>(config.params)
     }
 
@@ -147,7 +147,7 @@ class YouTubeNewsProvider : ConfigurableNewsProvider() {
             MTLogK.w(LOG_TAG, "Missing target authority for YouTube news provider!")
         }
         return ProviderConfig.create(
-            type = ProviderConfig.TYPE_NEWS_YOUTUBE,
+            type = ProviderConfig.TYPE_YOUTUBE,
             authority = _authority,
             targetAuthority = target.orEmpty(),
             params = sharedJson.encodeToJsonElement(config).jsonObject,
@@ -160,7 +160,7 @@ class YouTubeNewsProvider : ConfigurableNewsProvider() {
         storage = null
     }
 
-    override fun getCurrentDbVersion() = YouTubeNewsDbHelper.getDbVersion(requireContextCompat())
+    override fun getCurrentDbVersion() = YouTubeNewsDbHelper.getYouTubeDbVersion(requireContextCompat())
 
     override fun getNewDbHelper(context: Context) = YouTubeNewsDbHelper(
         context.applicationContext,

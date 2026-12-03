@@ -892,7 +892,7 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return RTCQuebecDbHelper.getDbVersion(requireContextCompat());
+		return RTCQuebecDbHelper.getRtcDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -1396,7 +1396,7 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 		/**
 		 * Override if multiple {@link RTCQuebecDbHelper} in same app.
 		 */
-		static int getDbVersion(@NonNull Context context) {
+		static int getRtcDbVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.rtc_quebec_db_version);
 				dbVersion = ServiceUpdateDbHelper.bumpDBVersion(dbVersion);
@@ -1408,7 +1408,7 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 		private final Context context;
 
 		RTCQuebecDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
+			super(context, DB_NAME, null, getRtcDbVersion(context));
 			this.context = context;
 		}
 

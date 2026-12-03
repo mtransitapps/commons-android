@@ -104,7 +104,7 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 	 * Override if multiple {@link NewsProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return NewsDbHelper.getDbVersion(requireContextCompat());
+		return NewsDbHelper.getNewsDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -502,7 +502,7 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 		static final String T_NEWS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_NEWS);
 
 		public NewsDbHelper(@NonNull Context context) {
-			this(context, DB_NAME, getDbVersion(context));
+			this(context, DB_NAME, getNewsDbVersion(context));
 		}
 
 		public NewsDbHelper(@NonNull Context context, @NonNull String dbName, int dbVersion) {
@@ -537,7 +537,7 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 		/**
 		 * Override if multiple {@link NewsDbHelper} in same app.
 		 */
-		public static int getDbVersion(@NonNull Context context) {
+		public static int getNewsDbVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.news_db_version);
 			}

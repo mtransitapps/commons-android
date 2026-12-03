@@ -170,7 +170,7 @@ class TwitterNewsProvider : ConfigurableNewsProvider() {
     private var twitterNewsConfig: TwitterNewsConfig? = null
 
     override fun configureNewsConfig(config: ProviderConfig) {
-        require(config.type == ProviderConfig.TYPE_NEWS_TWITTER) { "Unsupported Twitter config type" }
+        require(config.type == ProviderConfig.TYPE_TWITTER) { "Unsupported Twitter config type" }
         twitterNewsConfig = sharedJson.decodeFromJsonElement<TwitterNewsConfig>(config.params)
     }
 
@@ -205,7 +205,7 @@ class TwitterNewsProvider : ConfigurableNewsProvider() {
             MTLogK.w(LOG_TAG, "Missing target authority for Twitter news provider!")
         }
         return ProviderConfig.create(
-            type = ProviderConfig.TYPE_NEWS_TWITTER,
+            type = ProviderConfig.TYPE_TWITTER,
             authority = _authority,
             targetAuthority = target.orEmpty(),
             params = sharedJson.encodeToJsonElement(config).jsonObject,
@@ -213,7 +213,7 @@ class TwitterNewsProvider : ConfigurableNewsProvider() {
         )
     }
 
-    override fun getCurrentDbVersion() = TwitterNewsDbHelper.getDbVersion(requireContextCompat())
+    override fun getCurrentDbVersion() = TwitterNewsDbHelper.getTwitterDbVersion(requireContextCompat())
 
     override fun getNewDbHelper(context: Context) = TwitterNewsDbHelper(
         context.applicationContext,

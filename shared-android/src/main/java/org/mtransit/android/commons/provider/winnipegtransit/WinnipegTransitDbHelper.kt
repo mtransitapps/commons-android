@@ -13,7 +13,7 @@ class WinnipegTransitDbHelper @JvmOverloads constructor(
     private val storage: WinnipegTransitStorage,
     dbNamePrefix: String? = null,
     private val dbName: String = dbNamePrefix?.let { "${it}_$DB_NAME" } ?: DB_NAME,
-    dbVersion: Int = getDbVersion(context),
+    dbVersion: Int = getWinnipegTransitDbVersion(context),
 ) : MTSQLiteOpenHelper(context, dbName, null, dbVersion) {
 
     companion object {
@@ -42,7 +42,7 @@ class WinnipegTransitDbHelper @JvmOverloads constructor(
          * Override if multiple [WinnipegTransitDbHelper] in same app.
          */
         @JvmStatic
-        fun getDbVersion(context: Context): Int {
+        fun getWinnipegTransitDbVersion(context: Context): Int {
             if (dbVersion < 0) {
                 dbVersion = context.resources.getInteger(R.integer.winnipeg_transit_db_version)
                 dbVersion++ // add news articles images URLs do DB -> FORCE DB update

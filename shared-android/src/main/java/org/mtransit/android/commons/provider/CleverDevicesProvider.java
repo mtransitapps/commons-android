@@ -339,7 +339,7 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return CleverDevicesDbHelper.getDbVersion(requireContextCompat());
+		return CleverDevicesDbHelper.getCleverDevicesDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -629,7 +629,7 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 		/**
 		 * Override if multiple {@link CleverDevicesDbHelper} in same app.
 		 */
-		public static int getDbVersion(@NonNull Context context) {
+		public static int getCleverDevicesDbVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.clever_devices_db_version);
 			}
@@ -637,7 +637,7 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 		}
 
 		CleverDevicesDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
+			super(context, DB_NAME, null, getCleverDevicesDbVersion(context));
 		}
 
 		@Override

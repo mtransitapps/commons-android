@@ -97,7 +97,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
     private var instagramConfig: InstagramNewsConfig? = null
 
     override fun configureNewsConfig(config: ProviderConfig) {
-        require(config.type == ProviderConfig.TYPE_NEWS_INSTAGRAM) { "Unsupported Instagram config type" }
+        require(config.type == ProviderConfig.TYPE_INSTAGRAM) { "Unsupported Instagram config type" }
         instagramConfig = sharedJson.decodeFromJsonElement<InstagramNewsConfig>(config.params)
     }
 
@@ -127,7 +127,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
             MTLogK.w(LOG_TAG, "Missing target authority for Instagram news provider!")
         }
         return ProviderConfig.create(
-            type = ProviderConfig.TYPE_NEWS_INSTAGRAM,
+            type = ProviderConfig.TYPE_INSTAGRAM,
             authority = _authority,
             targetAuthority = target.orEmpty(),
             params = sharedJson.encodeToJsonElement(config).jsonObject,
@@ -143,7 +143,7 @@ class InstagramNewsProvider : ConfigurableNewsProvider() {
         storage = null
     }
 
-    override fun getCurrentDbVersion() = InstagramNewsDbHelper.getDbVersion(requireContextCompat())
+    override fun getCurrentDbVersion() = InstagramNewsDbHelper.getInstagramDbVersion(requireContextCompat())
 
     override fun getNewDbHelper(context: Context) = InstagramNewsDbHelper(
         context.applicationContext,

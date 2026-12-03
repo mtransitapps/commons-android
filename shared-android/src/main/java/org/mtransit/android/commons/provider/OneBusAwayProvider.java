@@ -550,7 +550,7 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return OneBusAwayDbHelper.getDbVersion(requireContextCompat());
+		return OneBusAwayDbHelper.getOneBusAwayDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -587,7 +587,7 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 		/**
 		 * Override if multiple {@link OneBusAwayDbHelper} in same app.
 		 */
-		public static int getDbVersion(@NonNull Context context) {
+		public static int getOneBusAwayDbVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.one_bus_away_db_version);
 			}
@@ -595,7 +595,7 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 		}
 
 		OneBusAwayDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
+			super(context, DB_NAME, null, getOneBusAwayDbVersion(context));
 		}
 
 		@Override

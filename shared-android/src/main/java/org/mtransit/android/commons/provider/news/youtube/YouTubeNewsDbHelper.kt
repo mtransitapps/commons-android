@@ -11,7 +11,7 @@ class YouTubeNewsDbHelper(
     private val storage: YouTubeStorage,
     private val dbNamePrefix: String? = null,
     private val dbName: String = dbNamePrefix?.let { "${it}_$DB_NAME" } ?: DB_NAME,
-    dbVersion: Int = getDbVersion(context),
+    dbVersion: Int = getYouTubeDbVersion(context),
 ) : NewsDbHelper(context, dbName, dbVersion) {
 
     companion object {
@@ -33,7 +33,7 @@ class YouTubeNewsDbHelper(
         /**
          * Override if multiple [YouTubeNewsDbHelper] in same app.
          */
-        fun getDbVersion(context: Context): Int {
+        fun getYouTubeDbVersion(context: Context): Int {
             if (dbVersion < 0) {
                 dbVersion = context.resources.getInteger(R.integer.youtube_db_version)
                 dbVersion++ // add news articles images URLs do DB -> FORCE DB update

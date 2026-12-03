@@ -11,7 +11,7 @@ class InstagramNewsDbHelper(
     private val storage: InstagramStorage,
     private val dbNamePrefix: String? = null,
     private val dbName: String = dbNamePrefix?.let { "${it}_$DB_NAME" } ?: DB_NAME,
-    dbVersion: Int = getDbVersion(context)
+    dbVersion: Int = getInstagramDbVersion(context)
 ) : NewsDbHelper(context, dbName, dbVersion) {
 
     companion object {
@@ -34,7 +34,7 @@ class InstagramNewsDbHelper(
         /**
          * Override if multiple [InstagramNewsDbHelper] in same app.
          */
-        fun getDbVersion(context: Context): Int {
+        fun getInstagramDbVersion(context: Context): Int {
             if (dbVersion < 0) {
                 dbVersion = context.resources.getInteger(R.integer.instagram_db_version)
                 dbVersion++ // add news articles images URLs do DB -> FORCE DB update

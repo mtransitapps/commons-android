@@ -1145,7 +1145,7 @@ public class NextBusProvider extends MTContentProvider implements
 	 * Override if multiple {@link NextBusProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return NextBusDbHelper.getDbVersion(requireContextCompat());
+		return NextBusDbHelper.getNextBusDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -1946,7 +1946,7 @@ public class NextBusProvider extends MTContentProvider implements
 		/**
 		 * Override if multiple {@link NextBusDbHelper} in same app.
 		 */
-		public static int getDbVersion(@NonNull Context context) {
+		public static int getNextBusDbVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.next_bus_db_version);
 				dbVersion++; // add "vehicle_location" table
@@ -1960,7 +1960,7 @@ public class NextBusProvider extends MTContentProvider implements
 		private final NextBusStorage storage;
 
 		NextBusDbHelper(@NonNull Context context, @NonNull NextBusStorage storage) {
-			super(context, DB_NAME, null, getDbVersion(context));
+			super(context, DB_NAME, null, getNextBusDbVersion(context));
 			this.storage = storage;
 		}
 

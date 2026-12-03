@@ -74,7 +74,7 @@ data class RssNewsConfig(
 
         @JvmStatic
         fun RssNewsConfig.toProviderConfig(authority: String, targetAuthority: String) = ProviderConfig.create(
-            type = ProviderConfig.TYPE_NEWS_RSS,
+            type = ProviderConfig.TYPE_RSS,
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,
@@ -83,7 +83,7 @@ data class RssNewsConfig(
 
         @JvmStatic
         fun ProviderConfig.fromProviderConfig(): RssNewsConfig {
-            require(type == ProviderConfig.TYPE_NEWS_RSS) { "Unsupported RSS config type" }
+            require(type == ProviderConfig.TYPE_RSS) { "Unsupported RSS config type" }
             return sharedJson.decodeFromJsonElement(params)
         }
 

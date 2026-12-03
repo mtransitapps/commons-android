@@ -11,7 +11,7 @@ class TwitterNewsDbHelper(
     private val storage: TwitterStorage,
     private val dbNamePrefix: String? = null,
     private val dbName: String = dbNamePrefix?.let { "${it}_$DB_NAME" } ?: DB_NAME,
-    dbVersion: Int = getDbVersion(context),
+    dbVersion: Int = getTwitterDbVersion(context),
 ) : NewsDbHelper(context, dbName, dbVersion) {
 
     companion object {
@@ -33,7 +33,7 @@ class TwitterNewsDbHelper(
         /**
          * Override if multiple [TwitterNewsDbHelper] in same app.
          */
-        fun getDbVersion(context: Context): Int {
+        fun getTwitterDbVersion(context: Context): Int {
             if (dbVersion < 0) {
                 dbVersion = context.resources.getInteger(R.integer.twitter_db_version)
                 dbVersion++ // add news articles images URLs do DB -> FORCE DB update

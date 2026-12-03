@@ -28,11 +28,12 @@ class ProviderConfig private constructor(
     companion object {
         const val SCHEMA_VERSION = 1
 
-        const val TYPE_NEWS_TWITTER = "news.twitter"
-        const val TYPE_NEWS_YOUTUBE = "news.youtube"
-        const val TYPE_NEWS_RSS = "news.rss"
-        const val TYPE_NEWS_INSTAGRAM = "news.instagram"
+        const val TYPE_TWITTER = "twitter"
+        const val TYPE_YOUTUBE = "youtube"
+        const val TYPE_RSS = "rss"
+        const val TYPE_INSTAGRAM = "instagram"
         const val TYPE_WINNIPEG_TRANSIT = "winnipeg_transit" // status & news
+        const val TYPE_GTFS_REAL_TIME = "gtfs_rt" // vehicle locations (status & service updates still from module)
 
         @Target(
             AnnotationTarget.TYPE,
@@ -40,11 +41,12 @@ class ProviderConfig private constructor(
         )
         @Retention(AnnotationRetention.SOURCE)
         @StringDef(
-            TYPE_NEWS_TWITTER,
-            TYPE_NEWS_YOUTUBE,
-            TYPE_NEWS_RSS,
-            TYPE_NEWS_INSTAGRAM,
+            TYPE_TWITTER,
+            TYPE_YOUTUBE,
+            TYPE_RSS,
+            TYPE_INSTAGRAM,
             TYPE_WINNIPEG_TRANSIT,
+            TYPE_GTFS_REAL_TIME,
         )
         annotation class ProviderType
 

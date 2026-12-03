@@ -41,8 +41,7 @@ abstract class ConfigurableNewsProvider : NewsProvider() {
 
     private var dbHelper: NewsDbHelper? = null
 
-    fun getDBHelper(): NewsDbHelper =
-        dbHelper ?: getNewDbHelper(requireContextCompat()).also { dbHelper = it }
+    fun getDBHelper() = dbHelper ?: getNewDbHelper(requireContextCompat()).also { dbHelper = it }
 
     override val readDB: SQLiteDatabase get() = getDBHelper().readableDatabase
 
