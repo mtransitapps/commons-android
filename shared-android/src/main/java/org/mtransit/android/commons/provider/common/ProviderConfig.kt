@@ -34,6 +34,7 @@ class ProviderConfig private constructor(
         const val TYPE_INSTAGRAM = "instagram"
         const val TYPE_WINNIPEG_TRANSIT = "winnipeg_transit" // status & news
         const val TYPE_GTFS_REAL_TIME = "gtfs_rt" // vehicle locations (status & service updates still from module)
+        const val TYPE_NEXT_BUS = "next_bus" // vehicle locations (status & service updates still from module)
 
         @Target(
             AnnotationTarget.TYPE,
@@ -47,6 +48,7 @@ class ProviderConfig private constructor(
             TYPE_INSTAGRAM,
             TYPE_WINNIPEG_TRANSIT,
             TYPE_GTFS_REAL_TIME,
+            TYPE_NEXT_BUS,
         )
         annotation class ProviderType
 
