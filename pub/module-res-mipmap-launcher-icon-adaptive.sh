@@ -110,7 +110,7 @@ if [ ! -f "$XXXHDPI_DEST" ]; then
     -gravity center \
     -scale 348x348 \
     -extent 432x432 \
-    +set date:create +set date:modify \
+    +set date:create +set date:modify +set date:timestamp \
     "$XXXHDPI_DEST";
   RESULT=$?
   if [[ ${RESULT} -ne 0 ]]; then
@@ -142,7 +142,7 @@ for DENSITY in xxhdpi xhdpi hdpi mdpi; do
   if [ ! -f "$DEST" ]; then
     echoDebug "> Converting XXXHDPI to ${DENSITY^^}..."
     requireCommand "convert" "imagemagick";
-    convert "$XXXHDPI_DEST" -resize "$RES" +set date:create +set date:modify "$DEST"
+    convert "$XXXHDPI_DEST" -resize "$RES" +set date:create +set date:modify +set date:timestamp "$DEST"
     checkResult $?;
     echoDebug "> Converting XXXHDPI to ${DENSITY^^}... DONE"
   fi
