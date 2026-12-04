@@ -10,7 +10,7 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref }}
   cancel-in-progress: true
-permissions: {} # using MT_PAT secret
+permissions: {} # using a PAT secret
 env:
   MT_BRANCH_NAME: ${{ github.head_ref }}
   MT_CURRENT_REPO: ${{ github.repository }}
@@ -19,13 +19,17 @@ jobs:
   MT-TRIGGER-RELATED-PR-BUILDS:
     name: "MT Trigger related PR builds"
     runs-on: ubuntu-latest
-    # secrets not available for pull requests from forks
+    # Only trigger related builds for branches in this repository.
     if: github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: "MT Trigger related PR builds"
         env:
-          GH_TOKEN: ${{ secrets.MT_PAT }}
+          GH_TOKEN: ${{ secrets.MT_PAT || secrets.MT_DEPENDABOT_PAT }}
         run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::No PAT available. Configure MT_PAT as an Actions secret or MT_DEPENDABOT_PAT as a Dependabot secret."
+            exit 1
+          fi
           RELATED_REPOS=(
             "mtransitapps/mtransit-for-android"
             "mtransitapps/commons-android"
