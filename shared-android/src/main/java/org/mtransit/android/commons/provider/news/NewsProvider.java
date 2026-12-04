@@ -47,7 +47,7 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 
 	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
-		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
@@ -104,7 +104,7 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 	 * Override if multiple {@link NewsProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return NewsDbHelper.getDbVersion(requireContextCompat());
+		return NewsDbHelper.getNewsDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -243,10 +243,8 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 	}
 
 	private static Cursor getNewsCursor(ArrayList<News> news) {
-		if (news == null) {
-			return ContentProviderConstants.EMPTY_CURSOR;
-		}
-		MatrixCursor matrixCursor = new MatrixCursor(NewsProviderContract.getPROJECTION_NEWS());
+		if (news == null) return ContentProviderConstants.EMPTY_CURSOR;
+		final MatrixCursor matrixCursor = new MatrixCursor(NewsProviderContract.getPROJECTION_NEWS());
 		for (News oneNews : news) {
 			matrixCursor.addRow(oneNews.getCursorRow());
 		}
@@ -277,7 +275,8 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 		return newsProjectionMap;
 	}
 
-	public static ArrayMap<String, String> getNewNewsProjectionMap(String authority) {
+	@NonNull
+	public static ArrayMap<String, String> getNewNewsProjectionMap(@NonNull String authority) {
 		return SqlUtils.ProjectionMapBuilder.getNew() //
 				.appendValue(SqlUtils.escapeString(authority), Columns.T_NEWS_K_AUTHORITY_META) //
 				.appendTableColumn(NewsDbHelper.T_NEWS, NewsDbHelper.T_NEWS_K_ID, Columns.T_NEWS_K_ID) //
@@ -502,11 +501,11 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 		static final String T_NEWS_SQL_INSERT = getSqlInsertBuilder(T_NEWS).build();
 		static final String T_NEWS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_NEWS);
 
-		public NewsDbHelper(Context context) {
-			this(context, DB_NAME, getDbVersion(context));
+		public NewsDbHelper(@NonNull Context context) {
+			this(context, DB_NAME, getNewsDbVersion(context));
 		}
 
-		public NewsDbHelper(Context context, String dbName, int dbVersion) {
+		public NewsDbHelper(@NonNull Context context, @NonNull String dbName, int dbVersion) {
 			super(context, dbName, null, dbVersion);
 		}
 
@@ -538,7 +537,7 @@ public abstract class NewsProvider extends MTContentProvider implements NewsProv
 		/**
 		 * Override if multiple {@link NewsDbHelper} in same app.
 		 */
-		public static int getDbVersion(@NonNull Context context) {
+		public static int getNewsDbVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.news_db_version);
 			}

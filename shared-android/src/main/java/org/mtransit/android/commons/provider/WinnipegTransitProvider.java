@@ -20,7 +20,6 @@ import org.mtransit.android.commons.KeysIds;
 import org.mtransit.android.commons.LocaleUtils;
 import org.mtransit.android.commons.MTLog;
 import org.mtransit.android.commons.NetworkUtils;
-import org.mtransit.android.commons.PreferenceUtils;
 import org.mtransit.android.commons.R;
 import org.mtransit.android.commons.SecureStringUtils;
 import org.mtransit.android.commons.SqlUtils;
@@ -34,13 +33,19 @@ import org.mtransit.android.commons.data.POIStatus;
 import org.mtransit.android.commons.data.RouteDirectionStop;
 import org.mtransit.android.commons.data.Schedule;
 import org.mtransit.android.commons.data.ScheduleStatusFilter;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.news.NewsProvider;
 import org.mtransit.android.commons.provider.news.NewsProviderContract;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
+import org.mtransit.android.commons.provider.winnipegtransit.WinnipegTransitConfig;
+import org.mtransit.android.commons.provider.winnipegtransit.WinnipegTransitDbHelper;
+import org.mtransit.android.commons.provider.winnipegtransit.WinnipegTransitStorage;
 import org.mtransit.commons.CleanUtils;
+import org.mtransit.commons.FeatureFlags;
 import org.mtransit.commons.SourceUtils;
 import org.mtransit.commons.provider.WinnipegTransitProviderCommons;
 
@@ -74,34 +79,101 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 
 	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
-		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		StatusProvider.append(URI_MATCHER, authority);
 		NewsProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
 
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@Nullable
+	private volatile WinnipegTransitConfig winnipegTransitConfig = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		if (this.importedProviderConfig != null) {
+			throw new IllegalStateException("Provider runtime already configured");
+		}
+		if (config.getSchemaVersion() != ProviderConfig.SCHEMA_VERSION) {
+			throw new IllegalArgumentException("Unsupported provider config version");
+		}
+		if (config.getTargetAuthority().trim().isEmpty()) {
+			throw new IllegalArgumentException("Missing news config target authority");
+		}
+		this.winnipegTransitConfig = WinnipegTransitConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	@NonNull
+	private WinnipegTransitConfig getConfig() {
+		final WinnipegTransitConfig winnipegTransitConfig = this.winnipegTransitConfig;
+		if (winnipegTransitConfig != null) {
+			return winnipegTransitConfig;
+		}
+		final WinnipegTransitConfig newConfig = WinnipegTransitConfig.fromResources(requireContextCompat());
+		this.winnipegTransitConfig = newConfig;
+		return newConfig;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return WinnipegTransitConfig.toProviderConfig(
+				getConfig(),
+				getAuthority(),
+				getNewsTargetAuthority(context),
+				getAPI_KEY(context)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final WinnipegTransitDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+		this.storage = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final UriMatcher newUriMatcher = getNewUriMatcher(authority);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || this.importedProviderConfig != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.winnipeg_transit_authority);
 		}
@@ -109,13 +181,13 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
@@ -123,58 +195,37 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	}
 
 	@Nullable
-	private static String apiKey = null;
+	private String apiKey = null;
 
 	/**
 	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAPI_KEY(@NonNull Context context) {
+	private String getAPI_KEY(@NonNull Context context) {
 		if (apiKey == null) {
 			apiKey = context.getResources().getString(R.string.winnipeg_transit_api_key);
 		}
 		return apiKey;
 	}
 
-	@Nullable
-	private String providedApiKey = null;
-
-	@Nullable
-	private static String newsAuthorName = null;
-
-	/**
-	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
-	 */
 	@NonNull
-	private static String getNEWS_AUTHOR_NAME(@NonNull Context context) {
-		if (newsAuthorName == null) {
-			newsAuthorName = context.getResources().getString(R.string.winnipeg_transit_news_author_name);
-		}
-		return newsAuthorName;
+	private String getApiKey(@NonNull Context context, @Nullable String providedEncApiKey) {
+		final String providedApiKey = SecureStringUtils.dec(providedEncApiKey);
+		return providedApiKey != null ? providedApiKey : getAPI_KEY(context);
 	}
 
 	@Nullable
-	private static String newsColor = null;
+	private String newsTargetAuthority = null;
 
 	/**
 	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getNEWS_COLOR(@NonNull Context context) {
-		if (newsColor == null) {
-			newsColor = context.getResources().getString(R.string.winnipeg_transit_news_color);
+	private String getNewsTargetAuthority(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getTargetAuthority();
 		}
-		return newsColor;
-	}
-
-	@Nullable
-	private static String newsTargetAuthority = null;
-
-	/**
-	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getNEWS_TARGET_AUTHORITY(@NonNull Context context) {
 		if (newsTargetAuthority == null) {
 			newsTargetAuthority = context.getResources().getString(R.string.winnipeg_transit_news_target_for_poi_authority);
 		}
@@ -214,13 +265,13 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 			MTLog.w(this, "getNewStatus() > Can't find new schedule without schedule filter!");
 			return null;
 		}
-		ScheduleStatusFilter scheduleStatusFilter = (ScheduleStatusFilter) statusFilter;
-		RouteDirectionStop rds = scheduleStatusFilter.getRouteDirectionStop();
-		POIStatus cachedStatus = StatusProvider.getCachedStatusS(this, rds.getUUID());
+		final ScheduleStatusFilter scheduleStatusFilter = (ScheduleStatusFilter) statusFilter;
+		final RouteDirectionStop rds = scheduleStatusFilter.getRouteDirectionStop();
+		final POIStatus cachedStatus = StatusProvider.getCachedStatusS(this, rds.getUUID());
 		if (cachedStatus != null) {
 			if (rds.isNoPickup()) {
 				if (cachedStatus instanceof Schedule) {
-					Schedule schedule = (Schedule) cachedStatus;
+					final Schedule schedule = (Schedule) cachedStatus;
 					schedule.setNoPickup(true); // API doesn't know about "descent only"
 				}
 			}
@@ -256,10 +307,11 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 			MTLog.w(this, "getNewStatus() > Can't find new schedule without schedule filter!");
 			return null;
 		}
-		ScheduleStatusFilter scheduleStatusFilter = (ScheduleStatusFilter) statusFilter;
-		RouteDirectionStop rds = scheduleStatusFilter.getRouteDirectionStop();
-		this.providedApiKey = SecureStringUtils.dec(statusFilter.getProvidedEncryptKey(KeysIds.CA_WINNIPEG_TRANSIT_API_KEY));
-		loadRealTimeStatusFromWWW(requireContextCompat(), rds);
+		final ScheduleStatusFilter scheduleStatusFilter = (ScheduleStatusFilter) statusFilter;
+		final RouteDirectionStop rds = scheduleStatusFilter.getRouteDirectionStop();
+		final Context context = requireContextCompat();
+		loadRealTimeStatusFromWWW(context, rds,
+				getApiKey(context, statusFilter.getProvidedEncryptKey(KeysIds.CA_WINNIPEG_TRANSIT_API_KEY)));
 		return getCachedStatus(statusFilter);
 	}
 
@@ -302,12 +354,9 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 				apiKey;
 	}
 
-	private void loadRealTimeStatusFromWWW(@NonNull Context context, @NonNull RouteDirectionStop rds) {
+	private void loadRealTimeStatusFromWWW(@NonNull Context context, @NonNull RouteDirectionStop rds, @NonNull String apiKey) {
 		try {
-			final String urlString = getRealTimeStatusUrlString(
-					(this.providedApiKey != null ? this.providedApiKey : getAPI_KEY(context)),
-					rds
-			);
+			final String urlString = getRealTimeStatusUrlString(apiKey, rds);
 			final URL url = new URL(urlString);
 			MTLog.i(this, "Loading from '%s'...", getRealTimeStatusUrlString("API_KEY", rds));
 			final String sourceLabel = SourceUtils.getSourceLabel(REAL_TIME_URL_PART_1_BEFORE_STOP_ID);
@@ -378,11 +427,6 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 		}
 	}
 
-	/**
-	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
-	 */
-	private static final String PREF_KEY_AGENCY_NEWS_LAST_UPDATE_MS = WinnipegTransitDbHelper.PREF_KEY_AGENCY_NEWS_LAST_UPDATE_MS;
-
 	@Override
 	public boolean purgeUselessCachedNews() {
 		return NewsProvider.purgeUselessCachedNews(this);
@@ -441,23 +485,43 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	@Nullable
 	@Override
 	public ArrayList<News> getNewNews(@NonNull NewsProviderContract.Filter newsFilter) {
-		this.providedApiKey = SecureStringUtils.dec(newsFilter.getProvidedEncryptKey(KeysIds.CA_WINNIPEG_TRANSIT_API_KEY));
-		updateAgencyNewsDataIfRequired(requireContextCompat(), newsFilter.isInFocusOrDefault());
+		final Context context = requireContextCompat();
+		updateAgencyNewsDataIfRequired(context, newsFilter.isInFocusOrDefault(),
+				getApiKey(context, newsFilter.getProvidedEncryptKey(KeysIds.CA_WINNIPEG_TRANSIT_API_KEY)));
 		return getCachedNews(newsFilter);
 	}
 
-	private void updateAgencyNewsDataIfRequired(@NonNull Context context, boolean inFocus) {
-		long lastUpdateInMs = PreferenceUtils.getPrefLcl(context).getLong(PREF_KEY_AGENCY_NEWS_LAST_UPDATE_MS, 0L);
+	@Nullable
+	private volatile WinnipegTransitStorage storage = null;
+
+	@NonNull
+	private WinnipegTransitStorage getStorage(@NonNull Context context) {
+		WinnipegTransitStorage storage = this.storage;
+		if (storage == null) {
+			synchronized (this) {
+				storage = this.storage;
+				if (storage == null) {
+					final ProviderConfig imported = this.importedProviderConfig;
+					storage = new WinnipegTransitStorage(context.getApplicationContext(), imported == null ? null : imported.getAuthorityStoragePrefix());
+					this.storage = storage;
+				}
+			}
+		}
+		return storage;
+	}
+
+	private void updateAgencyNewsDataIfRequired(@NonNull Context context, boolean inFocus, @NonNull String apiKey) {
+		long lastUpdateInMs = getStorage(context).getNewsLastUpdateMs(0L);
 		long minUpdateMs = Math.min(getNewsMaxValidityInMs(), getNewsValidityInMs(inFocus));
 		long nowInMs = TimeUtils.currentTimeMillis();
 		if (lastUpdateInMs + minUpdateMs > nowInMs) {
 			return;
 		}
-		updateAgencyNewsDataIfRequiredSync(context, lastUpdateInMs, inFocus);
+		updateAgencyNewsDataIfRequiredSync(context, lastUpdateInMs, inFocus, apiKey);
 	}
 
-	private synchronized void updateAgencyNewsDataIfRequiredSync(@NonNull Context context, long lastLastUpdateInMs, boolean inFocus) {
-		final long lastUpdateInMs = PreferenceUtils.getPrefLcl(context).getLong(PREF_KEY_AGENCY_NEWS_LAST_UPDATE_MS, 0L);
+	private synchronized void updateAgencyNewsDataIfRequiredSync(@NonNull Context context, long lastLastUpdateInMs, boolean inFocus, @NonNull String apiKey) {
+		final long lastUpdateInMs = getStorage(context).getNewsLastUpdateMs(0L);
 		if (lastUpdateInMs > lastLastUpdateInMs) { // IF new more recent last update DO
 			return; // too late, another thread already updated
 		}
@@ -470,17 +534,17 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 		long minUpdateMs = Math.min(getNewsMaxValidityInMs(), getNewsValidityInMs(inFocus));
 		if (deleteAllRequired
 				|| lastUpdateInMs + minUpdateMs < nowInMs) {
-			updateAllAgencyNewsDataFromWWW(context, deleteAllRequired); // try to update
+			updateAllAgencyNewsDataFromWWW(context, deleteAllRequired, apiKey); // try to update
 		}
 	}
 
-	private void updateAllAgencyNewsDataFromWWW(@NonNull Context context, boolean deleteAllRequired) {
+	private void updateAllAgencyNewsDataFromWWW(@NonNull Context context, boolean deleteAllRequired, @NonNull String apiKey) {
 		boolean deleteAllDone = false;
 		if (deleteAllRequired) {
 			deleteAllAgencyNewsData();
 			deleteAllDone = true;
 		}
-		ArrayList<News> newNews = loadAgencyNewsDataFromWWW(context);
+		final ArrayList<News> newNews = loadAgencyNewsDataFromWWW(context, apiKey);
 		MTLog.d(this, "News(s) found: %s", newNews == null ? null : newNews.size());
 		if (newNews != null) { // empty is OK
 			long nowInMs = TimeUtils.currentTimeMillis();
@@ -488,24 +552,23 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 				deleteAllAgencyNewsData();
 			}
 			cacheNews(newNews);
-			PreferenceUtils.getPrefLcl(context).edit().putLong(PREF_KEY_AGENCY_NEWS_LAST_UPDATE_MS, nowInMs).apply();
+			getStorage(context).saveNewsLastUpdateMs(nowInMs);
 		} // else keep whatever we have until max validity reached
 	}
 
 	private static final String NEWS_URL_PART_1_BEFORE_API_KEY = "https://api.winnipegtransit.com/v4/service-advisories.json?api-key=";
 
 	@NonNull
-	private String getNewsUrlString(@NonNull Context context) {
-		return NEWS_URL_PART_1_BEFORE_API_KEY +
-				(this.providedApiKey != null ? this.providedApiKey : getAPI_KEY(context));
+	private static String getNewsUrlString(@NonNull String apiKey) {
+		return NEWS_URL_PART_1_BEFORE_API_KEY + apiKey;
 	}
 
 	@Nullable
-	private ArrayList<News> loadAgencyNewsDataFromWWW(@NonNull Context context) {
+	private ArrayList<News> loadAgencyNewsDataFromWWW(@NonNull Context context, @NonNull String apiKey) {
 		try {
 			MTLog.i(this, "Loading from '%s'...", NEWS_URL_PART_1_BEFORE_API_KEY);
 			final String sourceLabel = SourceUtils.getSourceLabel(NEWS_URL_PART_1_BEFORE_API_KEY);
-			final String urlString = getNewsUrlString(context);
+			final String urlString = getNewsUrlString(apiKey);
 			final URL url = new URL(urlString);
 			final URLConnection urlc = url.openConnection();
 			NetworkUtils.setupUrlConnection(urlc);
@@ -515,8 +578,10 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 				final long newLastUpdateInMs = TimeUtils.currentTimeMillis();
 				final String jsonString = FileUtils.getString(urlc.getInputStream());
 				MTLog.d(this, "loadAgencyNewsDataFromWWW() > jsonString: %s.", jsonString);
-				final long noteworthyInMs = Long.parseLong(context.getResources().getString(R.string.news_provider_noteworthy_long_term));
-				final int defaultPriority = context.getResources().getInteger(R.integer.news_provider_severity_info_agency);
+				final WinnipegTransitConfig config = getConfig();
+				final long noteworthyInMs = config.getNewsDefaultNoteworthy();
+				final int defaultPriority = config.getNewsDefaultSeverity();
+				final String newsTargetAuthority = getNewsTargetAuthority(context);
 				final String language = Locale.ENGLISH.getLanguage();
 				final URL formURL = httpUrlConnection.getURL();
 				return WinnipegTransitProviderExtKt.toNews(
@@ -530,9 +595,9 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 								newLastUpdateInMs,
 								getNewsMaxValidityInMs(),
 								updatedAtMs,
-								getNEWS_TARGET_AUTHORITY(context),
-								getNEWS_COLOR(context),
-								getNEWS_AUTHOR_NAME(context),
+								newsTargetAuthority,
+								config.getNewsColor(),
+								config.getNewsAuthorName(),
 								null,
 								AUTHOR_ICON,
 								DEFAULT_LINK,
@@ -586,13 +651,13 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	}
 
 	@Nullable
-	private static ArrayMap<String, String> newsProjectionMap;
+	private ArrayMap<String, String> newsProjectionMap;
 
 	@NonNull
 	@Override
 	public ArrayMap<String, String> getNewsProjectionMap() {
 		if (newsProjectionMap == null) {
-			newsProjectionMap = NewsProvider.getNewNewsProjectionMap(getAUTHORITY(requireContextCompat()));
+			newsProjectionMap = NewsProvider.getNewNewsProjectionMap(getAuthority());
 		}
 		return newsProjectionMap;
 	}
@@ -606,7 +671,7 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	@Nullable
 	private WinnipegTransitDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
 	private WinnipegTransitDbHelper getDBHelper(@NonNull Context context) {
@@ -631,7 +696,7 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	 * Override if multiple {@link WinnipegTransitProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return WinnipegTransitDbHelper.getDbVersion(requireContextCompat());
+		return WinnipegTransitDbHelper.getWinnipegTransitDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -639,7 +704,9 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	 */
 	@NonNull
 	public WinnipegTransitDbHelper getNewDbHelper(@NonNull Context context) {
-		return new WinnipegTransitDbHelper(context.getApplicationContext());
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new WinnipegTransitDbHelper(context.getApplicationContext(), getStorage(context),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -657,6 +724,10 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	@NonNull
 	@Override
 	public String getAuthority() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		return getAUTHORITY(requireContextCompat());
 	}
 
@@ -680,6 +751,9 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = StatusProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -694,6 +768,9 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = StatusProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -722,81 +799,5 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	public Uri insertMT(@NonNull Uri uri, @Nullable ContentValues values) {
 		MTLog.w(this, "The insert method is not available.");
 		return null;
-	}
-
-	public static class WinnipegTransitDbHelper extends MTSQLiteOpenHelper {
-
-		private static final String LOG_TAG = WinnipegTransitDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link WinnipegTransitDbHelper} implementations in same app.
-		 */
-		static final String PREF_KEY_AGENCY_NEWS_LAST_UPDATE_MS = "pWinnipegTransitNewsLastUpdate";
-
-		/**
-		 * Override if multiple {@link WinnipegTransitDbHelper} implementations in same app.
-		 */
-		protected static final String DB_NAME = "winnipegtransit.db";
-
-		static final String T_WEB_SERVICE_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_WEB_SERVICE_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_WEB_SERVICE_STATUS).build();
-
-		private static final String T_WEB_SERVICE_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_WEB_SERVICE_STATUS);
-
-		static final String T_WEB_SERVICE_NEWS = NewsProvider.NewsDbHelper.T_NEWS;
-
-		private static final String T_WEB_SERVICE_NEWS_SQL_CREATE = NewsProvider.NewsDbHelper.getSqlCreateBuilder(T_WEB_SERVICE_NEWS).build();
-
-		private static final String T_WEB_SERVICE_NEWS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_WEB_SERVICE_NEWS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link WinnipegTransitDbHelper} in same app.
-		 */
-		public static int getDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.winnipeg_transit_db_version);
-				dbVersion++; // add news articles images URLs do DB -> FORCE DB update
-			}
-			return dbVersion;
-		}
-
-		@NonNull
-		private final Context context;
-
-		WinnipegTransitDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
-			this.context = context;
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_WEB_SERVICE_STATUS_SQL_DROP);
-			db.execSQL(T_WEB_SERVICE_NEWS_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		public boolean isDbExist(@NonNull Context context) {
-			return SqlUtils.isDbExist(context, DB_NAME);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_WEB_SERVICE_STATUS_SQL_CREATE);
-			db.execSQL(T_WEB_SERVICE_NEWS_SQL_CREATE);
-			PreferenceUtils.getPrefLcl(this.context).edit().remove(PREF_KEY_AGENCY_NEWS_LAST_UPDATE_MS).apply();
-		}
 	}
 }

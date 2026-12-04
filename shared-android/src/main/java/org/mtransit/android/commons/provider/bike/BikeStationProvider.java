@@ -578,7 +578,7 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 	 * Override if multiple {@link BikeStationProvider} implementations in same app.
 	 */
 	private int getCurrentDbVersion(@NonNull Context context) {
-		return BikeStationDbHelper.getDbVersion(context);
+		return BikeStationDbHelper.getBikeStationDbVersion(context);
 	}
 
 	/**

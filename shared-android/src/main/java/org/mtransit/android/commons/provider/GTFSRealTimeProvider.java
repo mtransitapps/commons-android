@@ -1,5 +1,6 @@
 package org.mtransit.android.commons.provider;
 
+import static org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderExtKt.makeRequest;
 import static org.mtransit.android.commons.provider.serviceupdate.GTFSRealTimeServiceAlertsProvider.getSERVICE_ALERTS_MAX_AGE_MS;
 
 import android.annotation.SuppressLint;
@@ -40,24 +41,25 @@ import org.mtransit.android.commons.data.Route;
 import org.mtransit.android.commons.data.ServiceUpdate;
 import org.mtransit.android.commons.data.ServiceUpdates;
 import org.mtransit.android.commons.data.Stop;
-import org.mtransit.android.commons.provider.agency.AgencyUtils;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
-import org.mtransit.android.commons.provider.gtfs.GTFSRDSProvider;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
+import org.mtransit.android.commons.provider.gtfs.GTFSRealTimeDbHelper;
 import org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderExtKt;
+import org.mtransit.android.commons.provider.gtfs.GtfsRealTimeConfig;
 import org.mtransit.android.commons.provider.gtfs.GtfsRealTimeStorage;
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt;
 import org.mtransit.android.commons.provider.gtfs.alert.GTFSRTAlertsManager;
 import org.mtransit.android.commons.provider.serviceupdate.GTFSRealTimeServiceAlertsProvider;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateCleaner;
-import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateDbHelper;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProvider;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderContract;
 import org.mtransit.android.commons.provider.status.GTFSRealTimeTripUpdatesProvider;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
 import org.mtransit.android.commons.provider.vehiclelocations.GTFSRealTimeVehiclePositionsProvider;
-import org.mtransit.android.commons.provider.vehiclelocations.VehicleLocationDbHelper;
 import org.mtransit.android.commons.provider.vehiclelocations.VehicleLocationProvider;
 import org.mtransit.android.commons.provider.vehiclelocations.VehicleLocationProviderContract;
 import org.mtransit.android.commons.provider.vehiclelocations.model.VehicleLocation;
@@ -99,6 +101,7 @@ import okhttp3.Response;
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
 public class GTFSRealTimeProvider extends MTContentProvider implements
+		ConfigurableProvider,
 		VehicleLocationProviderContract,
 		StatusProviderContract,
 		ServiceUpdateProviderContract {
@@ -117,35 +120,129 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 
 	@NonNull
 	private static UriMatcher getNewUriMatcher(String authority) {
-		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		ServiceUpdateProvider.append(URI_MATCHER, authority);
 		StatusProvider.append(URI_MATCHER, authority);
 		VehicleLocationProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(String authority, @NonNull GtfsRealTimeConfig config) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getSupportsServiceUpdates()) {
+			ServiceUpdateProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getSupportsVehicleLocations()) {
+			VehicleLocationProvider.append(URI_MATCHER, authority);
+		}
+		return URI_MATCHER;
+	}
+
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@Nullable
+	private volatile GtfsRealTimeConfig config = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		if (this.importedProviderConfig != null) {
+			throw new IllegalStateException("Provider runtime already configured");
+		}
+		if (config.getSchemaVersion() != ProviderConfig.SCHEMA_VERSION) {
+			throw new IllegalArgumentException("Unsupported provider config version");
+		}
+		if (config.getTargetAuthority().trim().isEmpty()) {
+			throw new IllegalArgumentException("Missing GTFS Real-Time config target authority");
+		}
+		this.config = GtfsRealTimeConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	/**
+	 * @return imported config (main app runtime) or config loaded once from resources (module app)
+	 */
+	@NonNull
+	public GtfsRealTimeConfig getConfig() {
+		GtfsRealTimeConfig config = this.config;
+		if (config == null) {
+			config = GtfsRealTimeConfig.fromResources(requireContextCompat());
+			this.config = config;
+		}
+		return config;
+	}
+
+	/**
+	 * @return imported config (main app runtime) or NULL (module app)
+	 */
+	@Nullable
+	public GtfsRealTimeConfig getImportedConfig() {
+		return this.importedProviderConfig == null ? null : this.config;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return GtfsRealTimeConfig.toProviderConfig(
+				GtfsRealTimeConfig.withAreaFromResources(getConfig(), context),
+				getAuthority(),
+				getTARGET_AUTHORITY(context),
+				getAGENCY_URL_TOKEN(context),
+				getAGENCY_URL_SECRET(context),
+				getAGENCY_URL_HEADER_VALUES(context),
+				getAGENCY_VEHICLE_POSITIONS_URL_CACHED(context),
+				getAGENCY_SERVICE_ALERTS_URL_CACHED(context)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final GTFSRealTimeDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+		this.storage = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final GtfsRealTimeConfig imported = getImportedConfig();
+			final UriMatcher newUriMatcher = imported == null ? getNewUriMatcher(authority) : getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	public static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.gtfs_real_time_authority);
 		}
@@ -153,13 +250,13 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
@@ -167,71 +264,17 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static String rdsAgencyId = null;
-
-	/**
-	 * Override if multiple {@link GTFSRDSProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getRDS_AGENCY_ID(@NonNull Context context) {
-		if (rdsAgencyId == null) {
-			rdsAgencyId = context.getResources().getString(R.string.gtfs_rts_agency_id); // do not change to avoid breaking compat w/ old modules
-		}
-		return rdsAgencyId;
-	}
-
-	@Nullable
-	private static String agencyBoldWords = null;
+	private String agencyUrlToken = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAGENCY_BOLD_WORDS(@NonNull Context context) {
-		if (agencyBoldWords == null) {
-			agencyBoldWords = context.getResources().getString(R.string.gtfs_real_time_agency_bold_words);
-		}
-		return agencyBoldWords;
-	}
-
-	@Nullable
-	private static java.util.List<String> agencyExtraLanguages = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getAGENCY_EXTRA_LANGUAGES(@NonNull Context context) {
-		if (agencyExtraLanguages == null) {
-			agencyExtraLanguages = Arrays.asList(context.getResources().getStringArray(R.array.gtfs_real_time_agency_extra_languages));
-		}
-		return agencyExtraLanguages;
-	}
-
-	@Nullable
-	private static java.util.List<String> agencyExtraBoldWords = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getAGENCY_EXTRA_BOLD_WORDS(@NonNull Context context) {
-		if (agencyExtraBoldWords == null) {
-			agencyExtraBoldWords = Arrays.asList(context.getResources().getStringArray(R.array.gtfs_real_time_agency_extra_bold_words));
-		}
-		return agencyExtraBoldWords;
-	}
-
-	@Nullable
-	private static String agencyUrlToken = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	public static String getAGENCY_URL_TOKEN(@NonNull Context context) {
+	public String getAGENCY_URL_TOKEN(@NonNull Context context) {
 		if (agencyUrlToken == null) {
-			agencyUrlToken = context.getResources().getString(R.string.gtfs_real_time_agency_url_token);
+			final ProviderConfig imported = this.importedProviderConfig;
+			agencyUrlToken = imported != null ? GtfsRealTimeConfig.getUrlToken(imported)
+					: context.getResources().getString(R.string.gtfs_real_time_agency_url_token);
 		}
 		return agencyUrlToken;
 	}
@@ -240,15 +283,17 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	public String providedAgencyUrlToken = null;
 
 	@Nullable
-	private static String agencyUrlSecret = null;
+	private String agencyUrlSecret = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAGENCY_URL_SECRET(@NonNull Context context) {
+	private String getAGENCY_URL_SECRET(@NonNull Context context) {
 		if (agencyUrlSecret == null) {
-			agencyUrlSecret = context.getResources().getString(R.string.gtfs_real_time_agency_url_secret);
+			final ProviderConfig imported = this.importedProviderConfig;
+			agencyUrlSecret = imported != null ? GtfsRealTimeConfig.getUrlSecret(imported)
+					: context.getResources().getString(R.string.gtfs_real_time_agency_url_secret);
 		}
 		return agencyUrlSecret;
 	}
@@ -257,167 +302,94 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private String providedAgencyUrlSecret = null;
 
 	@Nullable
-	private static Boolean useURLHashSecretAndDate = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	public static boolean isUSE_URL_HASH_SECRET_AND_DATE(@NonNull Context context) {
-		if (useURLHashSecretAndDate == null) {
-			useURLHashSecretAndDate = context.getResources().getBoolean(R.bool.gtfs_real_time_url_use_hash_secret_and_date);
-		}
-		return useURLHashSecretAndDate;
-	}
-
-	@Nullable
-	private static java.util.List<String> agencyUrlHeaderName = null;
+	private java.util.List<String> agencyUrlHeaderValue = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	public static java.util.List<String> getAGENCY_URL_HEADER_NAMES(@NonNull Context context) {
-		if (agencyUrlHeaderName == null) {
-			agencyUrlHeaderName = Arrays.asList(context.getResources().getStringArray(R.array.gtfs_real_time_agency_url_header_names));
-		}
-		return agencyUrlHeaderName;
-	}
-
-	@Nullable
-	private static java.util.List<String> agencyUrlHeaderValue = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	public static java.util.List<String> getAGENCY_URL_HEADER_VALUES(@NonNull Context context) {
+	public java.util.List<String> getAGENCY_URL_HEADER_VALUES(@NonNull Context context) {
 		if (agencyUrlHeaderValue == null) {
-			agencyUrlHeaderValue = Arrays.asList(context.getResources().getStringArray(R.array.gtfs_real_time_agency_url_header_values));
+			final ProviderConfig imported = this.importedProviderConfig;
+			agencyUrlHeaderValue = imported != null ? GtfsRealTimeConfig.getUrlHeaderValues(imported, getConfig().getUrlHeaderNames().size())
+					: Arrays.asList(context.getResources().getStringArray(R.array.gtfs_real_time_agency_url_header_values));
 		}
 		return agencyUrlHeaderValue;
 	}
 
-	@Nullable
-	private static String agencyServiceAlertsUrl = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
 	@NonNull
 	@SuppressLint("StringFormatInvalid") // empty string: set in module app
-	private static String getAGENCY_SERVICE_ALERTS_URL(
-			@NonNull Context context,
-			@NonNull String token,
-			@SuppressWarnings("SameParameterValue") @NonNull String hash
-	) {
-		if (agencyServiceAlertsUrl == null) {
-			agencyServiceAlertsUrl = context.getResources().getString(R.string.gtfs_real_time_agency_service_alerts_url, token, hash);
-		}
-		return agencyServiceAlertsUrl;
+	private static String formatUrl(@NonNull String urlTemplate, @NonNull String token) {
+		return String.format(Locale.ENGLISH, urlTemplate,
+				token, // 1st (some agency config have only 1 "%s")
+				MT_HASH_SECRET_AND_DATE
+		);
 	}
 
 	@Nullable
-	private static String agencyServiceAlertsUrlCached = null;
+	private String agencyServiceAlertsUrlCached = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAGENCY_SERVICE_ALERTS_URL_CACHED(@NonNull Context context) {
+	private String getAGENCY_SERVICE_ALERTS_URL_CACHED(@NonNull Context context) {
 		if (agencyServiceAlertsUrlCached == null) {
-			agencyServiceAlertsUrlCached = context.getResources().getString(R.string.gtfs_real_time_agency_service_alerts_url_cached);
+			final ProviderConfig imported = this.importedProviderConfig;
+			agencyServiceAlertsUrlCached = imported != null ? GtfsRealTimeConfig.getServiceAlertsUrlCached(imported)
+					: context.getResources().getString(R.string.gtfs_real_time_agency_service_alerts_url_cached);
 		}
 		return agencyServiceAlertsUrlCached;
 	}
 
-	@Nullable
-	private static String agencyVehiclesUrl = null;
-
 	@NonNull
-	public static String getAgencyVehiclePositionsUrlString(@NonNull Context context, @NonNull String token) {
-		if (agencyVehiclesUrl == null) {
-			agencyVehiclesUrl = getAGENCY_VEHICLE_POSITIONS_URL(context,
-					token, // 1st (some agency config have only 1 "%s")
-					MT_HASH_SECRET_AND_DATE
-			);
-		}
-		return agencyVehiclesUrl;
+	public String getAgencyVehiclePositionsUrlString(@NonNull String token) {
+		return formatUrl(getConfig().getVehiclePositionsUrl(), token);
 	}
 
 	@Nullable
-	private static String agencyVehiclePositionsUrl = null;
+	private String agencyVehiclePositionsUrlCached = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	@SuppressLint("StringFormatInvalid") // empty string: set in module app
-	private static String getAGENCY_VEHICLE_POSITIONS_URL(
-			@NonNull Context context,
-			@NonNull String token,
-			@SuppressWarnings("SameParameterValue") @NonNull String hash
-	) {
-		if (agencyVehiclePositionsUrl == null) {
-			agencyVehiclePositionsUrl = context.getResources().getString(R.string.gtfs_real_time_agency_vehicle_positions_url, token, hash);
-		}
-		return agencyVehiclePositionsUrl;
-	}
-
-	@Nullable
-	private static String agencyVehiclePositionsUrlCached = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	public static String getAGENCY_VEHICLE_POSITIONS_URL_CACHED(@NonNull Context context) {
+	public String getAGENCY_VEHICLE_POSITIONS_URL_CACHED(@NonNull Context context) {
 		if (agencyVehiclePositionsUrlCached == null) {
-			agencyVehiclePositionsUrlCached = context.getResources().getString(R.string.gtfs_real_time_agency_vehicle_positions_url_cached);
+			final ProviderConfig imported = this.importedProviderConfig;
+			agencyVehiclePositionsUrlCached = imported != null ? GtfsRealTimeConfig.getVehiclePositionsUrlCached(imported)
+					: context.getResources().getString(R.string.gtfs_real_time_agency_vehicle_positions_url_cached);
 		}
 		return agencyVehiclePositionsUrlCached;
 	}
 
-	@Nullable
-	private static String agencyTripsUrl = null;
-
 	@NonNull
-	public static String getAgencyTripUpdatesUrlString(@NonNull Context context, @NonNull String token) {
-		if (agencyTripsUrl == null) {
-			agencyTripsUrl = getAGENCY_TRIP_UPDATES_URL(context,
-					token, // 1st (some agency config have only 1 "%s")
-					MT_HASH_SECRET_AND_DATE
-			);
-		}
-		return agencyTripsUrl;
+	public String getAgencyTripUpdatesUrlString(@NonNull Context context, @NonNull String token) {
+		return formatUrl(getAGENCY_TRIP_UPDATES_URL(context), token);
 	}
 
 	@Nullable
-	private static String agencyTripUpdatesUrl = null;
+	private String agencyTripUpdatesUrl = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	@SuppressLint("StringFormatInvalid") // empty string: set in module app
-	private static String getAGENCY_TRIP_UPDATES_URL(
-			@NonNull Context context,
-			@NonNull String token,
-			@SuppressWarnings("SameParameterValue") @NonNull String hash
-	) {
+	private String getAGENCY_TRIP_UPDATES_URL(@NonNull Context context) {
 		if (agencyTripUpdatesUrl == null) {
-			agencyTripUpdatesUrl = context.getResources().getString(R.string.gtfs_real_time_agency_trip_updates_url, token, hash);
+			agencyTripUpdatesUrl = context.getResources().getString(R.string.gtfs_real_time_agency_trip_updates_url);
 		}
 		return agencyTripUpdatesUrl;
 	}
 
 	@Nullable
-	private static String agencyTripUpdatesUrlCached = null;
+	private String agencyTripUpdatesUrlCached = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	public static String getAGENCY_TRIP_UPDATES_URL_CACHED(@NonNull Context context) {
+	public String getAGENCY_TRIP_UPDATES_URL_CACHED(@NonNull Context context) {
 		if (agencyTripUpdatesUrlCached == null) {
 			agencyTripUpdatesUrlCached = context.getResources().getString(R.string.gtfs_real_time_agency_trip_updates_url_cached);
 		}
@@ -425,13 +397,17 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static String targetAuthority = null;
+	private String targetAuthority = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	public static String getTARGET_AUTHORITY(@NonNull Context context) {
+	public String getTARGET_AUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getTargetAuthority();
+		}
 		if (targetAuthority == null) {
 			targetAuthority = context.getResources().getString(R.string.gtfs_real_time_for_poi_authority);
 		}
@@ -439,156 +415,32 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Boolean ignoreDirection = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	public static boolean isIGNORE_DIRECTION(@NonNull Context context) {
-		if (ignoreDirection == null) {
-			ignoreDirection = context.getResources().getBoolean(R.bool.gtfs_real_time_agency_ignore_direction);
-		}
-		return ignoreDirection;
-	}
-
-	@Nullable
-	private static String agencyIdCleanupRegex = null;
+	private String serviceIdCleanupRegex = null;
 
 	/**
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAGENCY_ID_CLEANUP_REGEX(@NonNull Context context) {
-		if (agencyIdCleanupRegex == null) {
-			agencyIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_agency_id_cleanup_regex); // do not change to avoid breaking compat w/ old modules
-		}
-		return agencyIdCleanupRegex;
-	}
-
-	@Nullable
-	private static String serviceIdCleanupRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getSERVICE_ID_CLEANUP_REGEX(@NonNull Context context) {
+	private String getSERVICE_ID_CLEANUP_REGEX(@NonNull Context context) {
 		if (serviceIdCleanupRegex == null) {
 			serviceIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_service_id_cleanup_regex); // do not change to avoid breaking compat w/ old modules
 		}
 		return serviceIdCleanupRegex;
 	}
 
-	@Nullable
-	private static String routeIdCleanupRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getROUTE_ID_CLEANUP_REGEX(@NonNull Context context) {
-		if (routeIdCleanupRegex == null) {
-			routeIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_route_id_cleanup_regex); // do not change to avoid breaking compat w/ old modules
-		}
-		return routeIdCleanupRegex;
-	}
-
-	@Nullable
-	private static String tripIdCleanupRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getTRIP_ID_CLEANUP_REGEX(@NonNull Context context) {
-		if (tripIdCleanupRegex == null) {
-			tripIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_trip_id_cleanup_regex);
-		}
-		return tripIdCleanupRegex;
-	}
-
-	@Nullable
-	private static String stopIdCleanupRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getSTOP_ID_CLEANUP_REGEX(@NonNull Context context) {
-		if (stopIdCleanupRegex == null) {
-			stopIdCleanupRegex = context.getResources().getString(R.string.gtfs_rts_stop_id_cleanup_regex); // do not change to avoid breaking compat w/ old modules
-		}
-		return stopIdCleanupRegex;
-	}
-
-	@Nullable
-	private static String agencyTimeRegex = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getAGENCY_TIME_REGEX(@NonNull Context context) {
-		if (agencyTimeRegex == null) {
-			agencyTimeRegex = context.getResources().getString(R.string.gtfs_real_time_agency_time_regex);
-		}
-		return agencyTimeRegex;
-	}
-
-	@Nullable
-	private static String agencyTimeHourFormat = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getAGENCY_TIME_HOUR_FORMAT(@NonNull Context context) {
-		if (agencyTimeHourFormat == null) {
-			agencyTimeHourFormat = context.getResources().getString(R.string.gtfs_real_time_agency_time_hour_format);
-		}
-		return agencyTimeHourFormat;
-	}
-
-	@Nullable
-	private static String agencyTimeMinuteFormat = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getAGENCY_TIME_MINUTE_FORMAT(@NonNull Context context) {
-		if (agencyTimeMinuteFormat == null) {
-			agencyTimeMinuteFormat = context.getResources().getString(R.string.gtfs_real_time_agency_time_minute_format);
-		}
-		return agencyTimeMinuteFormat;
-	}
-
-	@Nullable
-	private static String agencyTimeAmPmFormat = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	private static String getAGENCY_TIME_AM_PM_FORMAT(@NonNull Context context) {
-		if (agencyTimeAmPmFormat == null) {
-			agencyTimeAmPmFormat = context.getResources().getString(R.string.gtfs_real_time_agency_time_ampm_format);
-		}
-		return agencyTimeAmPmFormat;
-	}
-
 	@Override
 	public long getStatusMaxValidityInMs() {
-		return GTFSRealTimeTripUpdatesProvider.adaptForCachedAPI(StatusProviderContract.super.getStatusMaxValidityInMs(), getContext());
+		return GTFSRealTimeTripUpdatesProvider.adaptForCachedAPI(StatusProviderContract.super.getStatusMaxValidityInMs(), this);
 	}
 
 	@Override
 	public long getStatusValidityInMs(boolean inFocus) {
-		return GTFSRealTimeTripUpdatesProvider.adaptForCachedAPI(StatusProviderContract.super.getStatusValidityInMs(inFocus), getContext());
+		return GTFSRealTimeTripUpdatesProvider.adaptForCachedAPI(StatusProviderContract.super.getStatusValidityInMs(inFocus), this);
 	}
 
 	@Override
 	public long getMinDurationBetweenStatusRefreshInMs(boolean inFocus) {
-		return GTFSRealTimeTripUpdatesProvider.adaptForCachedAPI(StatusProviderContract.super.getMinDurationBetweenStatusRefreshInMs(inFocus), getContext());
+		return GTFSRealTimeTripUpdatesProvider.adaptForCachedAPI(StatusProviderContract.super.getMinDurationBetweenStatusRefreshInMs(inFocus), this);
 	}
 
 	@Nullable
@@ -638,17 +490,17 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@SuppressWarnings("unused")
 	@Override
 	public long getMinDurationBetweenVehicleLocationRefreshInMs(boolean inFocus) {
-		return GTFSRealTimeVehiclePositionsProvider.adaptForCachedAPI(VehicleLocationProviderContract.super.getMinDurationBetweenVehicleLocationRefreshInMs(inFocus), getContext());
+		return GTFSRealTimeVehiclePositionsProvider.adaptForCachedAPI(VehicleLocationProviderContract.super.getMinDurationBetweenVehicleLocationRefreshInMs(inFocus), this);
 	}
 
 	@Override
 	public long getVehicleLocationMaxValidityInMs() {
-		return GTFSRealTimeVehiclePositionsProvider.adaptForCachedAPI(VehicleLocationProviderContract.super.getVehicleLocationMaxValidityInMs(), getContext());
+		return GTFSRealTimeVehiclePositionsProvider.adaptForCachedAPI(VehicleLocationProviderContract.super.getVehicleLocationMaxValidityInMs(), this);
 	}
 
 	@Override
 	public long getVehicleLocationValidityInMs(boolean inFocus) {
-		return GTFSRealTimeVehiclePositionsProvider.adaptForCachedAPI(VehicleLocationProviderContract.super.getVehicleLocationValidityInMs(inFocus), getContext());
+		return GTFSRealTimeVehiclePositionsProvider.adaptForCachedAPI(VehicleLocationProviderContract.super.getVehicleLocationValidityInMs(inFocus), this);
 	}
 
 	@Override
@@ -687,10 +539,42 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		return GTFSRealTimeDbHelper.T_GTFS_REAL_TIME_VEHICLE_LOCATION;
 	}
 
+	@Nullable
+	private volatile Boolean vehicleLocationTripIdsOutOfSync = null;
+
+	@Nullable
+	public Boolean getVehicleLocationTripIdsOutOfSync() {
+		return this.vehicleLocationTripIdsOutOfSync;
+	}
+
+	public void setVehicleLocationTripIdsOutOfSync(@Nullable Boolean vehicleLocationTripIdsOutOfSync) {
+		this.vehicleLocationTripIdsOutOfSync = vehicleLocationTripIdsOutOfSync;
+	}
+
+	@NonNull
+	private final Object vehicleLocationUpdateLock = new Object();
+
+	@NonNull
+	public Object getVehicleLocationUpdateLock() {
+		return this.vehicleLocationUpdateLock;
+	}
+
 	@NonNull
 	@Override
 	public String getServiceUpdateDbTableName() {
 		return GTFSRealTimeDbHelper.T_GTFS_REAL_TIME_SERVICE_UPDATE;
+	}
+
+	@Nullable
+	private volatile Boolean serviceUpdateTripIdsOutOfSync = null;
+
+	@Nullable
+	public Boolean getServiceUpdateTripIdsOutOfSync() {
+		return this.serviceUpdateTripIdsOutOfSync;
+	}
+
+	public void setServiceUpdateTripIdsOutOfSync(@Nullable Boolean serviceUpdateTripIdsOutOfSync) {
+		this.serviceUpdateTripIdsOutOfSync = serviceUpdateTripIdsOutOfSync;
 	}
 
 	@Override
@@ -715,8 +599,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	public String getAgencyTag(@NonNull Context context) {
-		return getRDS_AGENCY_ID(context);
+	public String getAgencyTag() {
+		return getConfig().getAgencyId();
 	}
 
 	@NonNull
@@ -789,6 +673,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 
 	public static final String AGENCY_SOURCE_ID = "gtfs_real_time_service_alerts";
 
+	@Nullable
 	private volatile GtfsRealTimeStorage storage = null;
 
 	@NonNull
@@ -798,7 +683,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 			synchronized (this) {
 				storage = this.storage;
 				if (storage == null) {
-					storage = new GtfsRealTimeStorage(context.getApplicationContext());
+					final ProviderConfig imported = this.importedProviderConfig;
+					storage = new GtfsRealTimeStorage(context.getApplicationContext(), imported == null ? null : imported.getAuthorityStoragePrefix());
 					this.storage = storage;
 				}
 			}
@@ -850,18 +736,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		} // else keep whatever we have until max validity reached
 	}
 
-	@Nullable
-	private static String agencyAlertsUrl = null;
-
 	@NonNull
-	private static String getAgencyServiceAlertsUrlString(@NonNull Context context, @NonNull String token) {
-		if (agencyAlertsUrl == null) {
-			agencyAlertsUrl = getAGENCY_SERVICE_ALERTS_URL(context,
-					token, // 1st (some agency config have only 1 "%s")
-					MT_HASH_SECRET_AND_DATE
-			);
-		}
-		return agencyAlertsUrl;
+	private String getAgencyServiceAlertsUrlString(@NonNull String token) {
+		return formatUrl(getConfig().getServiceAlertsUrl(), token);
 	}
 
 	private static final TimeZone UTC_TZ = TimeZone.getTimeZone("UTC");
@@ -869,7 +746,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private static final ThreadSafeDateFormatter HASH_DATE_FORMATTER;
 
 	static {
-		@SuppressWarnings("SpellCheckingInspection")
 		ThreadSafeDateFormatter dateFormatter = new ThreadSafeDateFormatter("yyyyMMdd'T'HHmm'Z'", Locale.ENGLISH);
 		dateFormatter.setTimeZone(UTC_TZ);
 		HASH_DATE_FORMATTER = dateFormatter;
@@ -898,11 +774,12 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@Nullable
 	private ServiceUpdates loadAgencyServiceUpdateDataFromWWW(@NonNull Context context) {
 		try {
-			final Request urlRequest = GTFSRealTimeProviderExtKt.makeRequest(this,
+			final Request urlRequest = makeRequest(
+					this,
 					this,
 					context,
 					getAGENCY_SERVICE_ALERTS_URL_CACHED(context),
-					token -> getAgencyServiceAlertsUrlString(context, token)
+					this::getAgencyServiceAlertsUrlString
 			);
 			if (urlRequest == null) return null;
 			try (Response response = getOkHttpClient(context).newCall(urlRequest).execute()) {
@@ -913,9 +790,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 					final long newLastUpdateInMs = TimeUtils.currentTimeMillis();
 					final ServiceUpdates serviceUpdates = new ServiceUpdates();
 					final String sourceLabel = SourceUtils.getSourceLabel( // always use source from official API
-							getAgencyServiceAlertsUrlString(context, "T")
+							getAgencyServiceAlertsUrlString("T")
 					);
-					final boolean ignoreDirection = isIGNORE_DIRECTION(context);
+					final boolean ignoreDirection = getConfig().getIgnoreDirection();
 					try {
 						final GtfsRealtime.FeedMessage gFeedMessage = GtfsRealtime.FeedMessage.parseFrom(response.body().bytes());
 						final boolean outdated = gFeedMessage.hasHeader() && gFeedMessage.getHeader().hasTimestamp()
@@ -933,7 +810,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 							if (Constants.DEBUG) {
 								MTLog.d(ALERTS_LOG_TAG, "loadAgencyServiceUpdateDataFromWWW() > GTFS - [%s] %s", feedEntityId, GtfsRealtimeExt.toStringExt(gAlert));
 							}
-							final ServiceUpdates alertsServiceUpdates = processAlerts(context, sourceLabel, feedEntityId, newLastUpdateInMs, gAlert, ignoreDirection);
+							final ServiceUpdates alertsServiceUpdates = processAlerts(sourceLabel, feedEntityId, newLastUpdateInMs, gAlert, ignoreDirection);
 							if (alertsServiceUpdates != null && !alertsServiceUpdates.isEmpty()) {
 								serviceUpdates.addAll(alertsServiceUpdates);
 							}
@@ -1009,7 +886,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 
 	@Nullable
 	private ServiceUpdates processAlerts(
-			@NonNull Context context,
 			@NonNull String sourceLabel,
 			@Nullable String feedEntityId,
 			long newLastUpdateInMs,
@@ -1030,7 +906,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		GtfsRealtime.Alert.Effect gEffect = gAlert.getEffect();
 		HashMap<String, String> targetUUIDAndTripId = new HashMap<>();
 		ArrayMap<String, Integer> targetUUIDSeverities = new ArrayMap<>();
-		final String providerAgencyId = getRDS_AGENCY_ID(context);
+		final String providerAgencyId = getConfig().getAgencyId();
 		for (GtfsRealtime.EntitySelector gInformedEntity : gInformedEntityList) {
 			final String rtAgencyId = GTFSRealTimeProviderExtKt.parseAgencyId(this, gInformedEntity);
 			if (gInformedEntity.hasAgencyId()
@@ -1068,7 +944,6 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 			final Integer severity = targetUUIDSeverities.get(targetUUID);
 			for (String language : languages) {
 				final ServiceUpdate newServiceUpdate = generateNewServiceUpdate(
-						context,
 						sourceLabel,
 						feedEntityId,
 						newLastUpdateInMs,
@@ -1089,14 +964,15 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Cleaner boldWords = null;
+	private Cleaner boldWords = null;
 
 	@Nullable
-	private static Cleaner getBoldWords(@NonNull Context context) {
+	private Cleaner getBoldWords() {
 		if (boldWords == null) {
 			try {
-				if (!getAGENCY_BOLD_WORDS(context).isEmpty()) {
-					boldWords = new Cleaner(getAGENCY_BOLD_WORDS(context), true);
+				final String regex = getConfig().getAgencyBoldWords();
+				if (!regex.isEmpty()) {
+					boldWords = new Cleaner(regex, true);
 				}
 			} catch (Exception e) {
 				MTLog.w(ALERTS_LOG_TAG, e, "Error while compiling bold words regex!");
@@ -1107,15 +983,17 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private static final ArrayMap<String, Cleaner> extraBoldWords = new ArrayMap<>();
+	private final ArrayMap<String, Cleaner> extraBoldWords = new ArrayMap<>();
 
 	@Nullable
-	private static Cleaner getExtraBoldWords(@NonNull Context context, String language) {
+	private Cleaner getExtraBoldWords(String language) {
 		if (!extraBoldWords.containsKey(language)) {
 			try {
-				final int index = getAGENCY_EXTRA_LANGUAGES(context).indexOf(language);
-				if (index >= 0 && index < getAGENCY_EXTRA_BOLD_WORDS(context).size()) {
-					final String regex = getAGENCY_EXTRA_BOLD_WORDS(context).get(index);
+				final GtfsRealTimeConfig config = getConfig();
+				final int index = config.getAgencyExtraLanguages().indexOf(language);
+				final List<String> regexes = config.getAgencyExtraBoldWords();
+				if (index >= 0 && index < regexes.size()) {
+					final String regex = regexes.get(index);
 					if (!regex.isEmpty()) {
 						extraBoldWords.put(language, new Cleaner(regex, true));
 					}
@@ -1129,16 +1007,15 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Cleaner getBoldWords(@NonNull Context context, String language) {
+	private Cleaner getBoldWords(String language) {
 		if (DEFAULT_LANGUAGE.equals(language)) {
-			return getBoldWords(context); // EN = default
+			return getBoldWords(); // EN = default
 		}
-		return getExtraBoldWords(context, language); // FR...
+		return getExtraBoldWords(language); // FR...
 	}
 
 	@NonNull
 	private ServiceUpdate generateNewServiceUpdate(
-			@NonNull Context context,
 			@NonNull String sourceLabel,
 			@Nullable String feedEntityId,
 			long newLastUpdateInMs,
@@ -1155,7 +1032,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		final String header = headerTexts.get(language);
 		final String description = descriptionTexts.get(language);
 		final String url = urlTexts.get(language);
-		final Cleaner boldWords = getBoldWords(context, language);
+		final Cleaner boldWords = getBoldWords(language);
 		final String replacement = ServiceUpdateCleaner.getReplacement(severity);
 		String textHtml = description;
 		if (textHtml != null) {
@@ -1209,38 +1086,37 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Cleaner agencyCleanTime = null;
+	private Cleaner agencyCleanTime = null;
 
 	@Nullable
-	private static Cleaner getAgencyCleanTime(@NonNull Context context) {
-		if (TextUtils.isEmpty(getAGENCY_TIME_REGEX(context))) {
-			return null;
-		}
+	private Cleaner getAgencyCleanTime() {
 		if (agencyCleanTime == null) {
-			agencyCleanTime = Cleaner.compile(getAGENCY_TIME_REGEX(context));
+			final String regex = getConfig().getAgencyTimeRegex();
+			if (regex.isEmpty()) return null;
+			agencyCleanTime = Cleaner.compile(regex);
 		}
 		return agencyCleanTime;
 	}
 
 	@Nullable
-	private static ThreadSafeDateFormatter timeParser = null;
+	private ThreadSafeDateFormatter timeParser = null;
 
 	private static final String COLON = ":";
 
 	@Nullable
-	private ThreadSafeDateFormatter getTimeParser(@NonNull Context context) {
+	private ThreadSafeDateFormatter getTimeParser() {
 		if (timeParser == null) {
 			try {
-				if (TextUtils.isEmpty(getAGENCY_TIME_HOUR_FORMAT(context)) || TextUtils.isEmpty(getAGENCY_TIME_MINUTE_FORMAT(context))) {
+				final GtfsRealTimeConfig config = getConfig();
+				if (config.getAgencyTimeHourFormat().isEmpty() || config.getAgencyTimeMinuteFormat().isEmpty() || config.getAgencyTimeZone().isEmpty()) {
 					return null;
 				}
-				String formatter = getAGENCY_TIME_HOUR_FORMAT(context) + COLON + getAGENCY_TIME_MINUTE_FORMAT(context);
-				if (!TextUtils.isEmpty(getAGENCY_TIME_AM_PM_FORMAT(context))) {
-					formatter += StringUtils.SPACE_STRING + getAGENCY_TIME_AM_PM_FORMAT(context);
+				String formatter = config.getAgencyTimeHourFormat() + COLON + config.getAgencyTimeMinuteFormat();
+				if (!config.getAgencyTimeAmPmFormat().isEmpty()) {
+					formatter += StringUtils.SPACE_STRING + config.getAgencyTimeAmPmFormat();
 				}
 				timeParser = new ThreadSafeDateFormatter(formatter, Locale.ENGLISH);
-				final String agencyTimeZoneId = AgencyUtils.getAgencyTimeZoneId(context);
-				timeParser.setTimeZone(TimeZone.getTimeZone(agencyTimeZoneId));
+				timeParser.setTimeZone(TimeZone.getTimeZone(config.getAgencyTimeZone()));
 			} catch (Exception e) {
 				MTLog.w(ALERTS_LOG_TAG, e, "Error while initializing time formatter!");
 				timeParser = null;
@@ -1254,8 +1130,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		if (TextUtils.isEmpty(html)) {
 			return html;
 		}
-		final Cleaner agencyCleanTime = getAgencyCleanTime(context);
-		ThreadSafeDateFormatter timeParser = getTimeParser(context);
+		final Cleaner agencyCleanTime = getAgencyCleanTime();
+		final ThreadSafeDateFormatter timeParser = getTimeParser();
 		if (agencyCleanTime == null || timeParser == null) {
 			return html;
 		}
@@ -1318,9 +1194,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private boolean agencyIdCleanupPatternSet = false;
 
 	@Nullable
-	public Pattern getAgencyIdCleanupPattern(@NonNull Context context) {
+	public Pattern getAgencyIdCleanupPattern() {
 		if (this.agencyIdCleanupPattern == null && !agencyIdCleanupPatternSet) {
-			this.agencyIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getAGENCY_ID_CLEANUP_REGEX(context));
+			this.agencyIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getConfig().getAgencyIdCleanupRegex());
 			this.agencyIdCleanupPatternSet = true;
 		}
 		return this.agencyIdCleanupPattern;
@@ -1347,9 +1223,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private boolean routeIdCleanupPatternSet = false;
 
 	@Nullable
-	public Pattern getRouteIdCleanupPattern(@NonNull Context context) {
+	public Pattern getRouteIdCleanupPattern() {
 		if (this.routeIdCleanupPattern == null && !routeIdCleanupPatternSet) {
-			this.routeIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getROUTE_ID_CLEANUP_REGEX(context));
+			this.routeIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getConfig().getRouteIdCleanupRegex());
 			this.routeIdCleanupPatternSet = true;
 		}
 		return this.routeIdCleanupPattern;
@@ -1361,9 +1237,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private boolean tripIdCleanupPatternSet = false;
 
 	@Nullable
-	public Pattern getTripIdCleanupPattern(@NonNull Context context) {
+	public Pattern getTripIdCleanupPattern() {
 		if (this.tripIdCleanupPattern == null && !tripIdCleanupPatternSet) {
-			this.tripIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getTRIP_ID_CLEANUP_REGEX(context));
+			this.tripIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getConfig().getTripIdCleanupRegex());
 			this.tripIdCleanupPatternSet = true;
 		}
 		return this.tripIdCleanupPattern;
@@ -1375,9 +1251,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private boolean stopIdCleanupPatternSet = false;
 
 	@Nullable
-	public Pattern getStopIdCleanupPattern(@NonNull Context context) {
+	public Pattern getStopIdCleanupPattern() {
 		if (this.stopIdCleanupPattern == null && !stopIdCleanupPatternSet) {
-			this.stopIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getSTOP_ID_CLEANUP_REGEX(context));
+			this.stopIdCleanupPattern = GTFSCommons.makeIdCleanupPattern(getConfig().getStopIdCleanupRegex());
 			this.stopIdCleanupPatternSet = true;
 		}
 		return this.stopIdCleanupPattern;
@@ -1410,7 +1286,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private static final String DEFAULT_LANGUAGE = Locale.ENGLISH.getLanguage();
 
 	@Nullable
-	private static String serviceUpdateLanguage = null;
+	private String serviceUpdateLanguage = null;
 
 	@NonNull
 	@Override
@@ -1430,7 +1306,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Set<String> serviceUpdateLanguages = null;
+	private Set<String> serviceUpdateLanguages = null;
 
 	private void setServiceUpdateLanguages(@NonNull Set<String> languages) {
 		serviceUpdateLanguages = languages;
@@ -1446,7 +1322,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Integer serviceUpdateLastUpdateCode = null;
+	private Integer serviceUpdateLastUpdateCode = null;
 
 	private void setServiceUpdateLastUpdateCode(@NonNull Integer code) {
 		if (Objects.equals(serviceUpdateLastUpdateCode, code)) return;
@@ -1487,7 +1363,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@Nullable
 	private GTFSRealTimeDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
 	private GTFSRealTimeDbHelper getDBHelper(@NonNull Context context) {
@@ -1512,7 +1388,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return GTFSRealTimeDbHelper.getDbVersion(requireContextCompat());
+		return GTFSRealTimeDbHelper.getGtfsRtDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -1520,7 +1396,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	 */
 	@NonNull
 	public GTFSRealTimeDbHelper getNewDbHelper(@NonNull Context context) {
-		return new GTFSRealTimeDbHelper(context.getApplicationContext(), getStorage(context));
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new GTFSRealTimeDbHelper(context.getApplicationContext(), getStorage(context),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -1571,6 +1449,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = ServiceUpdateProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -1589,6 +1470,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = ServiceUpdateProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -1621,95 +1505,5 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	public Uri insertMT(@NonNull Uri uri, @Nullable ContentValues values) {
 		MTLog.w(this, "The insert method is not available.");
 		return null;
-	}
-
-	public static class GTFSRealTimeDbHelper extends MTSQLiteOpenHelper { // will store statuses & vehicle location...
-
-		private static final String LOG_TAG = GTFSRealTimeDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link GTFSRealTimeDbHelper} implementations in same app.
-		 */
-		protected static final String DB_NAME = "gtfsrealtime.db";
-
-		static final String T_GTFS_REAL_TIME_TRIP_UPDATES = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_GTFS_REAL_TIME_TRIP_UPDATES_SQL_CREATE = StatusProvider.StatusDbHelper
-				.getSqlCreateBuilder(T_GTFS_REAL_TIME_TRIP_UPDATES)
-				.build();
-
-		private static final String T_GTFS_REAL_TIME_TRIP_UPDATES_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_GTFS_REAL_TIME_TRIP_UPDATES);
-
-		static final String T_GTFS_REAL_TIME_VEHICLE_LOCATION = VehicleLocationDbHelper.T_VEHICLE_LOCATION;
-
-		private static final String T_GTFS_REAL_TIME_VEHICLE_LOCATION_SQL_CREATE = VehicleLocationDbHelper
-				.getSqlCreateBuilder(T_GTFS_REAL_TIME_VEHICLE_LOCATION)
-				.build();
-
-		private static final String T_GTFS_REAL_TIME_VEHICLE_LOCATION_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_GTFS_REAL_TIME_VEHICLE_LOCATION);
-
-		static final String T_GTFS_REAL_TIME_SERVICE_UPDATE = ServiceUpdateDbHelper.T_SERVICE_UPDATE;
-
-		private static final String T_GTFS_REAL_TIME_SERVICE_UPDATE_SQL_CREATE = ServiceUpdateDbHelper
-				.getSqlCreateBuilder(T_GTFS_REAL_TIME_SERVICE_UPDATE)
-				.build();
-
-		private static final String T_GTFS_REAL_TIME_SERVICE_UPDATE_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_GTFS_REAL_TIME_SERVICE_UPDATE);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link GTFSRealTimeDbHelper} in same app.
-		 */
-		public static int getDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.gtfs_real_time_db_version);
-				dbVersion++; // add "status" table
-				dbVersion++; // add "vehicle_location" table
-				dbVersion = ServiceUpdateDbHelper.bumpDBVersion(dbVersion);
-				dbVersion = VehicleLocationDbHelper.bumpDBVersion(dbVersion);
-			}
-			return dbVersion;
-		}
-
-		@NonNull
-		private final GtfsRealTimeStorage storage;
-
-		GTFSRealTimeDbHelper(@NonNull Context context, @NonNull GtfsRealTimeStorage storage) {
-			super(context, DB_NAME, null, getDbVersion(context));
-			this.storage = storage;
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_GTFS_REAL_TIME_TRIP_UPDATES_SQL_DROP);
-			db.execSQL(T_GTFS_REAL_TIME_VEHICLE_LOCATION_SQL_DROP);
-			db.execSQL(T_GTFS_REAL_TIME_SERVICE_UPDATE_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		public boolean isDbExist(@NonNull Context context) {
-			return SqlUtils.isDbExist(context, DB_NAME);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_GTFS_REAL_TIME_TRIP_UPDATES_SQL_CREATE);
-			db.execSQL(T_GTFS_REAL_TIME_VEHICLE_LOCATION_SQL_CREATE);
-			db.execSQL(T_GTFS_REAL_TIME_SERVICE_UPDATE_SQL_CREATE);
-			storage.saveServiceUpdateLastUpdateMs(null);
-			storage.saveTripUpdateLastUpdateMs(null);
-			storage.saveVehicleLocationLastUpdateMs(null);
-		}
 	}
 }

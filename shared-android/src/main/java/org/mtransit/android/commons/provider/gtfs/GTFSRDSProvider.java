@@ -250,7 +250,7 @@ public class GTFSRDSProvider implements MTLog.Loggable {
 	@Nullable
 	public static Cursor queryS(@NonNull GTFSProvider provider, @NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
 		try {
-			SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
+			final SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
 			switch (provider.getURI_MATCHER().match(uri)) {
 			case ROUTES:
 				qb.setTables(GTFSProviderDbHelper.T_ROUTE);

@@ -2,13 +2,12 @@ package org.mtransit.android.commons.provider
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.UriMatcher
 import android.net.Uri
-import androidx.annotation.IntegerRes
-import androidx.annotation.StringRes
 import androidx.core.content.ContentProviderCompat
 import com.google.gson.GsonBuilder
-import org.mtransit.android.commons.ColorUtils
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import org.mtransit.android.commons.Constants
 import org.mtransit.android.commons.HtmlUtils
 import org.mtransit.android.commons.KeysIds
@@ -24,10 +23,14 @@ import org.mtransit.android.commons.UriUtils
 import org.mtransit.android.commons.data.News
 import org.mtransit.android.commons.linkifyAllURLs
 import org.mtransit.android.commons.provider.agency.AgencyUtils
-import org.mtransit.android.commons.provider.news.NewsProvider
+import org.mtransit.android.commons.provider.common.ProviderConfig
+import org.mtransit.android.commons.provider.common.sharedJson
+import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider
 import org.mtransit.android.commons.provider.news.NewsProviderContract
 import org.mtransit.android.commons.provider.news.NewsTextFormatter
 import org.mtransit.android.commons.provider.news.youtube.YouTubeDateAdapter
+import org.mtransit.android.commons.provider.news.youtube.YouTubeNewsConfig
+import org.mtransit.android.commons.provider.news.youtube.YouTubeNewsConfig.Companion.fromResources
 import org.mtransit.android.commons.provider.news.youtube.YouTubeNewsDbHelper
 import org.mtransit.android.commons.provider.news.youtube.YouTubeStorage
 import org.mtransit.android.commons.provider.news.youtube.YouTubeUtils
@@ -42,7 +45,7 @@ import java.util.Locale
 // https://developers.google.com/youtube/v3/docs/playlistItems/list
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-class YouTubeNewsProvider : NewsProvider() {
+class YouTubeNewsProvider : ConfigurableNewsProvider() {
 
     companion object {
         private val LOG_TAG: String = YouTubeNewsProvider::class.java.simpleName
@@ -84,14 +87,9 @@ class YouTubeNewsProvider : NewsProvider() {
         }
     }
 
-    private val _uriMatcher: UriMatcher by lazy {
-        getNewUriMatcher(_authority)
-    }
-
     private val _authority: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.youtube_authority
-        )
+        importedProviderConfig?.authority
+            ?: ContentProviderCompat.requireContext(this).getString(R.string.youtube_authority)
     }
 
     private val _authorityUri: Uri by lazy {
@@ -106,79 +104,7 @@ class YouTubeNewsProvider : NewsProvider() {
 
     private var providedApiKey: String? = null
 
-    private val _color: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.youtube_color
-        )
-    }
-
-    private val _userNames: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_username
-        ).toList()
-    }
-
-    private val _userNamesChannelsId: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_id
-        ).toList()
-    }
-
-    private val _userNamesHandles: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_handle
-        ).toList()
-    }
-
-    private val _authorUrls: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_author_url
-        ).toList()
-    }
-
-    private val _userNamesLang: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_lang
-        ).toList()
-    }
-
-    private val _userNamesColors: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_colors
-        ).toList()
-    }
-
-    private val _targetAuthority: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.youtube_target_for_poi_authority
-        )
-    }
-
-    private val _userNamesTarget: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_target
-        ).toList()
-    }
-
-    private val _userNamesSeverity: List<Int> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getIntArray(
-            R.array.youtube_channels_severity
-        ).toList()
-    }
-
-    @get:IntegerRes
-    private val _userNamesSeverityDefaultResId: Int get() = R.integer.news_provider_severity_info_agency
-
-    private val _userNamesNoteworthy: List<Long> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.youtube_channels_noteworthy
-        ).toList().map { it.toLong() }
-    }
-
-    @get:StringRes
-    private val _userNamesNoteworthyDefaultResId: Int get() = R.string.news_provider_noteworthy_long_term
-
-    private val _languages: List<String> by lazy {
+    private val languages: List<String> by lazy {
         listOf<String>(
             if (LocaleUtils.isFR()) Locale.FRENCH.language else Locale.ENGLISH.language,
             LocaleUtils.UNKNOWN
@@ -187,47 +113,61 @@ class YouTubeNewsProvider : NewsProvider() {
 
     override fun getLogTag() = LOG_TAG
 
-    override val URI_MATCHER: UriMatcher get() = _uriMatcher
+    @Volatile
+    private var youTubeConfig: YouTubeNewsConfig? = null
 
-    private var _dbHelper: YouTubeNewsDbHelper? = null
-    private var _currentDbVersion: Int = -1
+    override fun configureNewsConfig(config: ProviderConfig) {
+        require(config.type == ProviderConfig.TYPE_YOUTUBE) { "Unsupported YouTube config type" }
+        youTubeConfig = sharedJson.decodeFromJsonElement<YouTubeNewsConfig>(config.params)
+    }
 
-    private fun getDBHelper(context: Context): YouTubeNewsDbHelper {
-        when (val currentDbHelper: YouTubeNewsDbHelper? = _dbHelper) {
-            null -> { // initialize
-                val newDbHelper = getNewDbHelper(context)
-                _dbHelper = newDbHelper
-                _currentDbVersion = currentDbVersion
-                return newDbHelper
-            }
+    private fun getConfig(): YouTubeNewsConfig {
+        this.youTubeConfig?.let { return it }
+        val newConfig = requireContextCompat().fromResources()
+        this.youTubeConfig = newConfig
+        return newConfig
+    }
 
-            else -> {
-                return try {
-                    if (_currentDbVersion == currentDbVersion) {
-                        _dbHelper?.close()
-                        _dbHelper = null
-                        getDBHelper(context)
-                    } else {
-                        currentDbHelper
-                    }
-                } catch (e: Exception) { // fail if locked, will try again later
-                    MTLogK.w(this, "Can't check DB version!", e)
-                    currentDbHelper
-                }
-            }
+    private var targetAuthority: String? = null
+
+    private fun getTargetAuthority(context: Context) = targetAuthority
+        ?: context.resources.getString(R.string.youtube_target_for_poi_authority)
+            .also { targetAuthority = it }
+
+    fun getDefaultTargetAuthority(context: Context, importedProviderConfig: ProviderConfig? = null) =
+        (importedProviderConfig?.targetAuthority ?: getTargetAuthority(context)).takeIf { it.isNotBlank() }
+            ?: AgencyUtils.getAgencyAuthority(context)
+            ?: "".takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
+
+    override fun getProviderConfig(): ProviderConfig {
+        importedProviderConfig?.let { return it }
+        val config = getConfig()
+        val target = getDefaultTargetAuthority(requireContextCompat(), importedProviderConfig = null)
+        if (target == null) {
+            MTLogK.w(LOG_TAG, "Missing target authority for YouTube news provider!")
         }
+        return ProviderConfig.create(
+            type = ProviderConfig.TYPE_YOUTUBE,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
+            authority = _authority,
+            targetAuthority = target.orEmpty(),
+            params = sharedJson.encodeToJsonElement(config).jsonObject,
+            secrets = mapOf(KeysIds.YOUTUBE_API_KEY to _apiKey),
+        )
     }
 
-    /**
-     * Override if multiple [YouTubeNewsDbHelper] implementations in same app.
-     */
-    override fun getCurrentDbVersion() = _currentDbVersion
-
-    override fun getNewDbHelper(context: Context): YouTubeNewsDbHelper {
-        return YouTubeNewsDbHelper(context.applicationContext, getStorage(context))
+    override fun closeConfiguredRuntime() {
+        super.closeConfiguredRuntime()
+        storage = null
     }
 
-    fun getDBHelper() = getDBHelper(ContentProviderCompat.requireContext(this))
+    override fun getCurrentDbVersion() = YouTubeNewsDbHelper.getYouTubeDbVersion(requireContextCompat())
+
+    override fun getNewDbHelper(context: Context) = YouTubeNewsDbHelper(
+        context.applicationContext,
+        getStorage(context),
+        dbNamePrefix = importedProviderConfig?.authorityStoragePrefix,
+    )
 
     override fun getMinDurationBetweenNewsRefreshInMs(inFocusOrDefault: Boolean) =
         super.getMinDurationBetweenNewsRefreshInMs(inFocusOrDefault)
@@ -277,14 +217,17 @@ class YouTubeNewsProvider : NewsProvider() {
 
     override fun getNewNews(newsFilter: NewsProviderContract.Filter): ArrayList<News>? {
         this.providedApiKey = SecureStringUtils.dec(newsFilter.getProvidedEncryptKey(KeysIds.YOUTUBE_API_KEY))
-        updateAgencyNewsDataIfRequired(requireContextCompat(), newsFilter.isInFocusOrDefault)
-        return getCachedNews(newsFilter)
+        try {
+            updateAgencyNewsDataIfRequired(requireContextCompat(), newsFilter.isInFocusOrDefault)
+            return getCachedNews(newsFilter)
+        } finally {
+            this.providedApiKey = null
+        }
     }
 
     private fun updateAgencyNewsDataIfRequired(context: Context, inFocus: Boolean) {
         if (FORCE_REFRESH) {
-            getStorage(context).saveLastUpdateMs(0L) // force refresh
-            getStorage(context).saveLastUpdateLang(EMPTY) // force refresh
+            getStorage(context).saveLastUpdate(null, null) // force refresh
         }
         val lastUpdateInMs = getStorage(context).getLastUpdateMs(0L)
         val lastUpdateLang = getStorage(context).getLastUpdateLang(EMPTY)
@@ -338,35 +281,39 @@ class YouTubeNewsProvider : NewsProvider() {
                 deleteAllAgencyNewsData()
             }
             cacheNews(newNews)
-            getStorage(context).saveLastUpdateMs(nowInMs) // sync
-            getStorage(context).saveLastUpdateLang(LocaleUtils.getDefaultLanguage()) // sync
+            getStorage(context).saveLastUpdate(nowInMs, LocaleUtils.getDefaultLanguage()) // sync
         } // else keep whatever we have until max validity reached
     }
 
     @Volatile
-    private var _storage: YouTubeStorage? = null
+    private var storage: YouTubeStorage? = null
 
-    private fun getStorage(context: Context) = _storage ?: synchronized(this) {
-        _storage ?: YouTubeStorage(context.applicationContext).also { _storage = it }
+    private fun getStorage(context: Context) = storage ?: synchronized(this) {
+        storage ?: YouTubeStorage(
+            context.applicationContext,
+            prefix = importedProviderConfig?.authorityStoragePrefix,
+        ).also { storage = it }
     }
 
-    private var _youtubeApi: YouTubeV3Api? = null
+    private var youtubeApi: YouTubeV3Api? = null
 
     private fun getYouTubeApi(context: Context) =
-        _youtubeApi ?: createYouTubeApi(context).also { _youtubeApi = it }
+        youtubeApi ?: createYouTubeApi(context).also { youtubeApi = it }
 
     private fun loadAgencyNewsDataFromWWW(context: Context): ArrayList<News>? {
         val apiKey = this.providedApiKey?.takeIf { it.isNotBlank() }
             ?: this._apiKey.takeIf { it.isNotBlank() }
             ?: return null
         val youTubeApi = getYouTubeApi(context)
+        val config = getConfig()
         try {
             val newNews = ArrayList<News>()
             val maxValidityInMs = newsMaxValidityInMs
             val authority = _authority
-            for ((i, authorUrl) in _authorUrls.withIndex()) {
+            for ((i, authorUrl) in config.authorUrls.withIndex()) {
                 loadUserUploadsPlaylist(
                     context,
+                    config,
                     youTubeApi,
                     apiKey,
                     newNews,
@@ -389,6 +336,7 @@ class YouTubeNewsProvider : NewsProvider() {
 
     private fun loadUserUploadsPlaylist(
         context: Context,
+        config: YouTubeNewsConfig,
         youTubeApi: YouTubeV3Api,
         apiKey: String,
         newNews: MutableList<News>,
@@ -400,7 +348,7 @@ class YouTubeNewsProvider : NewsProvider() {
         val (usernameFromAuthorUrl, userHandleFromAuthorUrl, customUrlFromAuthorUrl, channelIdFromAuthorUrl) =
             YouTubeUtils.pickChannelIdFromAuthorUrl(authorUrl)
         val userLog = usernameFromAuthorUrl ?: userHandleFromAuthorUrl ?: customUrlFromAuthorUrl ?: channelIdFromAuthorUrl ?: authorUrl
-        val userLang = _userNamesLang.getOrNull(i) ?: LocaleUtils.UNKNOWN
+        val userLang = config.getFeedsLangOrDefault(i)
         if (LocaleUtils.MULTIPLE != userLang
             && LocaleUtils.UNKNOWN != userLang
             && LocaleUtils.getDefaultLanguage() != userLang
@@ -413,9 +361,9 @@ class YouTubeNewsProvider : NewsProvider() {
             usernameFromAuthorUrl?.isNotBlank() == true -> Triple(null, usernameFromAuthorUrl, null)
             userHandleFromAuthorUrl?.isNotBlank() == true -> Triple(null, null, userHandleFromAuthorUrl)
             channelIdFromAuthorUrl?.isNotBlank() == true -> Triple(channelIdFromAuthorUrl, null, null)
-            _userNames.getOrNull(i)?.isNotBlank() == true -> Triple(null, _userNames[i], null)
-            _userNamesHandles.getOrNull(i)?.isNotBlank() == true -> Triple(null, null, _userNamesHandles[i])
-            _userNamesChannelsId.getOrNull(i)?.isNotBlank() == true -> Triple(_userNamesChannelsId[i], null, null)
+            config.userNames.getOrNull(i)?.isNotBlank() == true -> Triple(null, config.userNames[i], null)
+            config.userNamesHandles.getOrNull(i)?.isNotBlank() == true -> Triple(null, null, config.userNamesHandles[i])
+            config.userNamesChannelsId.getOrNull(i)?.isNotBlank() == true -> Triple(config.userNamesChannelsId[i], null, null)
             customUrlFromAuthorUrl?.isNotBlank() == true -> {
                 MTLogK.w(this, "SKIP loading '$userLog': custom URL '$authorUrl' not supported!")
                 return
@@ -454,8 +402,8 @@ class YouTubeNewsProvider : NewsProvider() {
             ?: channelSnippet?.title
             ?: usernameFromAuthorUrl
             ?: userHandleFromAuthorUrl
-            ?: _userNames.getOrNull(i)?.takeIf { it.isNotBlank() }
-            ?: _userNamesHandles.getOrNull(i)?.takeIf { it.isNotBlank() }
+            ?: config.userNames.getOrNull(i)?.takeIf { it.isNotBlank() }
+            ?: config.userNamesHandles.getOrNull(i)?.takeIf { it.isNotBlank() }
             ?: run {
                 MTLogK.w(this, "SKIP loading '$userLog': no author name found!")
                 return
@@ -527,25 +475,14 @@ class YouTubeNewsProvider : NewsProvider() {
                         ?: thumbnails.high?.url // 480x360 with black bars
                         ?: thumbnails.default?.url // 120x90 with black bars
                 }
-                val colorString = _userNamesColors.getOrNull(i)
-                    ?: _color.takeIf { it.isNotBlank() }
-                    ?: AgencyUtils.getAgencyColor(context)
-                    ?: ColorUtils.BLACK
-                        .also {
-                            MTLogK.w(this, "No color found for '$userLog'! (used fallback)")
-                        }
-                val targetUUID = _userNamesTarget.getOrNull(i)?.takeIf { it.isNotBlank() }
-                    ?: _targetAuthority.takeIf { it.isNotBlank() }
-                    ?: AgencyUtils.getAgencyAuthority(context)
-                    ?: EMPTY.takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
+                val colorString = config.getFeedsColors(i)
+                val targetUUID = config.getTargetOrDefault(i, getDefaultTarget = { getDefaultTargetAuthority(context, importedProviderConfig) })
                     ?: run {
                         MTLogK.w(this, "SKIP loading '$userLog': no target UUID!")
                         return
                     }
-                val severity = _userNamesSeverity.getOrNull(i)
-                    ?: context.resources.getInteger(_userNamesSeverityDefaultResId)
-                val noteworthyInMs = _userNamesNoteworthy.getOrNull(i)
-                    ?: context.resources.getString(_userNamesNoteworthyDefaultResId).toLong()
+                val severity = config.getFeedsSeverity(i)
+                val noteworthyInMs = config.getFeedsNoteworthy(i)
                 newNews.add(
                     News(
                         null,
@@ -565,7 +502,7 @@ class YouTubeNewsProvider : NewsProvider() {
                         text,
                         textHtml,
                         link,
-                        _languages.firstOrNull() ?: LocaleUtils.UNKNOWN,
+                        languages.firstOrNull() ?: LocaleUtils.UNKNOWN,
                         AGENCY_SOURCE_ID,
                         AGENCY_SOURCE_LABEL,
                         listOf(thumbnail),
@@ -574,5 +511,5 @@ class YouTubeNewsProvider : NewsProvider() {
             }
     }
 
-    override val newsLanguages: Collection<String> get() = _languages
+    override val newsLanguages: Collection<String> get() = languages
 }

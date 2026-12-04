@@ -1462,7 +1462,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return StmInfoApiDbHelper.getDbVersion(requireContextCompat());
+		return StmInfoApiDbHelper.getStmInfoApiVersion(requireContextCompat());
 	}
 
 	/**
@@ -1588,7 +1588,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 		/**
 		 * Override if multiple {@link StmInfoApiDbHelper} in same app.
 		 */
-		public static int getDbVersion(@NonNull Context context) {
+		public static int getStmInfoApiVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.stm_info_api_db_version);
 				dbVersion = ServiceUpdateDbHelper.bumpDBVersion(dbVersion);
@@ -1599,7 +1599,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 		}
 
 		StmInfoApiDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
+			super(context, DB_NAME, null, getStmInfoApiVersion(context));
 		}
 
 		@Override

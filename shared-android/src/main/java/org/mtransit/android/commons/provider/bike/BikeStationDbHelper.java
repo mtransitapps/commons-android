@@ -50,7 +50,7 @@ public class BikeStationDbHelper extends MTSQLiteOpenHelper {
 	/**
 	 * Override if multiple {@link BikeStationDbHelper} in same app.
 	 */
-	public static int getDbVersion(@NonNull Context context) {
+	public static int getBikeStationDbVersion(@NonNull Context context) {
 		if (dbVersion < 0) {
 			dbVersion = context.getResources().getInteger(R.integer.bike_station_db_version);
 		}
@@ -61,7 +61,7 @@ public class BikeStationDbHelper extends MTSQLiteOpenHelper {
 	private final Context context;
 
 	BikeStationDbHelper(@NonNull Context context) {
-		super(context, DB_NAME, null, getDbVersion(context));
+		super(context, DB_NAME, null, getBikeStationDbVersion(context));
 		this.context = context;
 	}
 

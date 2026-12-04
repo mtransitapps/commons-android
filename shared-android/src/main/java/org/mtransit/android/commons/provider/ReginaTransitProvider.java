@@ -356,7 +356,7 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	 * Override if multiple {@link ReginaTransitProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return ReginaTransitDbHelper.getDbVersion(requireContextCompat());
+		return ReginaTransitDbHelper.getReginaDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -461,7 +461,7 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 		/**
 		 * Override if multiple {@link ReginaTransitDbHelper} in same app.
 		 */
-		public static int getDbVersion(@NonNull Context context) {
+		public static int getReginaDbVersion(@NonNull Context context) {
 			if (dbVersion < 0) {
 				dbVersion = context.getResources().getInteger(R.integer.regina_transit_db_version);
 			}
@@ -469,7 +469,7 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 		}
 
 		ReginaTransitDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
+			super(context, DB_NAME, null, getReginaDbVersion(context));
 		}
 
 		@Override
