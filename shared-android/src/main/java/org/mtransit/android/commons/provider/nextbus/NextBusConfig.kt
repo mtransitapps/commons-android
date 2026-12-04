@@ -13,7 +13,7 @@ import org.mtransit.android.commons.provider.common.ProviderConfig
 import org.mtransit.android.commons.provider.common.sharedJson
 
 /**
- * Vehicle locations subset of the NextBus provider config (status & service updates still from module).
+ * Vehicle locations & service updates subset of the NextBus provider config (status still from module).
  */
 @Serializable
 data class NextBusConfig(
@@ -33,6 +33,20 @@ data class NextBusConfig(
     val areaMinLng: Double?,
     @SerialName("area_max_lng")
     val areaMaxLng: Double?,
+    @SerialName("use_stop_id_as_stop_tag")
+    val useStopIdAsStopTag: Boolean = false,
+    @SerialName("stop_tag_clean_regex")
+    val stopTagCleanRegex: List<String> = emptyList(),
+    @SerialName("stop_tag_clean_replacement")
+    val stopTagCleanReplacement: List<String> = emptyList(),
+    @SerialName("messages_text_language_code")
+    val messagesTextLanguageCode: String = "",
+    @SerialName("messages_text_secondary_language_code")
+    val messagesTextSecondaryLanguageCode: String = "",
+    @SerialName("messages_text_bold_words")
+    val messagesTextBoldWords: String = "",
+    @SerialName("messages_text_secondary_bold_words")
+    val messagesTextSecondaryBoldWords: String = "",
 ) {
 
     companion object {
@@ -50,6 +64,13 @@ data class NextBusConfig(
             areaMaxLat = null,
             areaMinLng = null,
             areaMaxLng = null,
+            useStopIdAsStopTag = resources.getBoolean(R.bool.next_bus_use_stop_id_as_stop_tag),
+            stopTagCleanRegex = resources.getStringArray(R.array.next_bus_stop_tag_clean_regex).toList(),
+            stopTagCleanReplacement = resources.getStringArray(R.array.next_bus_stop_tag_clean_replacement).toList(),
+            messagesTextLanguageCode = resources.getString(R.string.next_bus_messages_text_language_code),
+            messagesTextSecondaryLanguageCode = resources.getString(R.string.next_bus_messages_text_secondary_language_code),
+            messagesTextBoldWords = resources.getString(R.string.next_bus_messages_text_bold_words),
+            messagesTextSecondaryBoldWords = resources.getString(R.string.next_bus_messages_text_secondary_bold_words),
         )
 
         /**
@@ -69,7 +90,10 @@ data class NextBusConfig(
             targetAuthority: String,
         ) = ProviderConfig.create(
             type = ProviderConfig.TYPE_NEXT_BUS,
-            capabilities = setOf(ProviderConfig.CAPABILITY_VEHICLE_LOCATION),
+            capabilities = setOf(
+                ProviderConfig.CAPABILITY_VEHICLE_LOCATION,
+                ProviderConfig.CAPABILITY_SERVICE_UPDATE,
+            ),
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,

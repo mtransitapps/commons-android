@@ -111,7 +111,7 @@ public class NextBusProvider extends MTContentProvider implements
 
 	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
-		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		ServiceUpdateProvider.append(URI_MATCHER, authority);
 		StatusProvider.append(URI_MATCHER, authority);
 		VehicleLocationProvider.append(URI_MATCHER, authority);
@@ -121,7 +121,8 @@ public class NextBusProvider extends MTContentProvider implements
 	@NonNull
 	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority) {
 		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
-		VehicleLocationProvider.append(URI_MATCHER, authority); // imported config only for vehicle locations (for now)
+		ServiceUpdateProvider.append(URI_MATCHER, authority);
+		VehicleLocationProvider.append(URI_MATCHER, authority); // imported config not for status (for now)
 		return URI_MATCHER;
 	}
 
@@ -278,103 +279,6 @@ public class NextBusProvider extends MTContentProvider implements
 			usingStopCodeAsStopId = context.getResources().getBoolean(R.bool.next_bus_use_stop_code_as_stop_id);
 		}
 		return usingStopCodeAsStopId;
-	}
-
-	@Nullable
-	private Boolean usingStopIdAsStopTag = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private boolean isUSING_STOP_ID_AS_STOP_TAG(@NonNull Context context) {
-		if (usingStopIdAsStopTag == null) {
-			usingStopIdAsStopTag = context.getResources().getBoolean(R.bool.next_bus_use_stop_id_as_stop_tag);
-		}
-		return usingStopIdAsStopTag;
-	}
-
-	@Nullable
-	private String textLanguageCode = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getTEXT_LANGUAGE_CODE(@NonNull Context context) {
-		if (textLanguageCode == null) {
-			textLanguageCode = context.getResources().getString(R.string.next_bus_messages_text_language_code);
-		}
-		return textLanguageCode;
-	}
-
-	@Nullable
-	private String textSecondaryLanguageCode = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getTEXT_SECONDARY_LANGUAGE_CODE(@NonNull Context context) {
-		if (textSecondaryLanguageCode == null) {
-			textSecondaryLanguageCode = context.getResources().getString(R.string.next_bus_messages_text_secondary_language_code);
-		}
-		return textSecondaryLanguageCode;
-	}
-
-	@Nullable
-	private String textBoldWords = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getTEXT_BOLD_WORDS(@NonNull Context context) {
-		if (textBoldWords == null) {
-			textBoldWords = context.getResources().getString(R.string.next_bus_messages_text_bold_words);
-		}
-		return textBoldWords;
-	}
-
-	@Nullable
-	private String textSecondaryBoldWords = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getTEXT_SECONDARY_BOLD_WORDS(@NonNull Context context) {
-		if (textSecondaryBoldWords == null) {
-			textSecondaryBoldWords = context.getResources().getString(R.string.next_bus_messages_text_secondary_bold_words);
-		}
-		return textSecondaryBoldWords;
-	}
-
-	@Nullable
-	private java.util.List<String> stopTagCleanRegex = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getSTOP_TAG_CLEAN_REGEX(@NonNull Context context) {
-		if (stopTagCleanRegex == null) {
-			stopTagCleanRegex = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_stop_tag_clean_regex));
-		}
-		return stopTagCleanRegex;
-	}
-
-	@Nullable
-	private java.util.List<String> stopTagCleanReplacement = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private java.util.List<String> getSTOP_TAG_CLEAN_REPLACEMENT(@NonNull Context context) {
-		if (stopTagCleanReplacement == null) {
-			stopTagCleanReplacement = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_stop_tag_clean_replacement));
-		}
-		return stopTagCleanReplacement;
 	}
 
 	@Nullable
@@ -776,7 +680,7 @@ public class NextBusProvider extends MTContentProvider implements
 
 	@NonNull
 	private String getStopTag(@NonNull Stop stop) {
-		if (isUSING_STOP_ID_AS_STOP_TAG(requireContextCompat())) {
+		if (getConfig().getUseStopIdAsStopTag()) {
 			return String.valueOf(stop.getId());
 		}
 		return stop.getCode();
@@ -792,14 +696,12 @@ public class NextBusProvider extends MTContentProvider implements
 
 	@NonNull
 	private String cleanStopTag(@NonNull String stopTag) {
-		final Context context = requireContextCompat();
-		for (int i = 0; i < getSTOP_TAG_CLEAN_REGEX(context).size(); i++) {
+		final NextBusConfig config = getConfig();
+		final List<String> cleanRegex = config.getStopTagCleanRegex();
+		final List<String> cleanReplacement = config.getStopTagCleanReplacement();
+		for (int i = 0; i < cleanRegex.size(); i++) {
 			try {
-				stopTag = new Cleaner(
-						getSTOP_TAG_CLEAN_REGEX(context).get(i),
-						getSTOP_TAG_CLEAN_REPLACEMENT(context).get(i),
-						true
-				).clean(stopTag);
+				stopTag = new Cleaner(cleanRegex.get(i), cleanReplacement.get(i), true).clean(stopTag);
 			} catch (Exception e) {
 				MTLog.w(this, e, "Error while cleaning stop tag %s for %s cleaning configuration!", stopTag, i);
 			}
@@ -984,16 +886,17 @@ public class NextBusProvider extends MTContentProvider implements
 					final SAXParserFactory spf = SAXParserFactory.newInstance();
 					final SAXParser sp = spf.newSAXParser();
 					final XMLReader xr = sp.getXMLReader();
+					final NextBusConfig config = getConfig();
 					final NextBusMessagesDataHandler handler = new NextBusMessagesDataHandler(
 							this,
 							sourceLabel,
 							newLastUpdateInMs,
-							getAgencyTag(),
+							config.getAgencyTag(),
 							getServiceUpdateMaxValidityInMs(),
-							getTEXT_LANGUAGE_CODE(context),
-							getTEXT_SECONDARY_LANGUAGE_CODE(context),
-							getTEXT_BOLD_WORDS(context),
-							getTEXT_SECONDARY_BOLD_WORDS(context)
+							config.getMessagesTextLanguageCode(),
+							config.getMessagesTextSecondaryLanguageCode(),
+							config.getMessagesTextBoldWords(),
+							config.getMessagesTextSecondaryBoldWords()
 					);
 					xr.setContentHandler(handler);
 					xr.parse(new InputSource(response.body().byteStream()));
@@ -1043,9 +946,9 @@ public class NextBusProvider extends MTContentProvider implements
 		if (serviceUpdateLanguage == null) {
 			String newServiceUpdateLanguage = Locale.ENGLISH.getLanguage();
 			if (LocaleUtils.isFR()) {
-				final Context context = requireContextCompat();
-				if (getTEXT_LANGUAGE_CODE(context).contains(Locale.FRENCH.getLanguage())
-						|| getTEXT_SECONDARY_LANGUAGE_CODE(context).contains(Locale.FRENCH.getLanguage())) {
+				final NextBusConfig config = getConfig();
+				if (config.getMessagesTextLanguageCode().contains(Locale.FRENCH.getLanguage())
+						|| config.getMessagesTextSecondaryLanguageCode().contains(Locale.FRENCH.getLanguage())) {
 					newServiceUpdateLanguage = Locale.FRENCH.getLanguage();
 				}
 			}
