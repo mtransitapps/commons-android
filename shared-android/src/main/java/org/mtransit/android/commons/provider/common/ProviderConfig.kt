@@ -38,6 +38,7 @@ class ProviderConfig private constructor(
         const val TYPE_TWITTER = "twitter"
         const val TYPE_YOUTUBE = "youtube"
 
+        const val TYPE_RTC_QUEBEC = "rtc_quebec" // service updates (status still from module)
         const val TYPE_STM_INFO_API = "stm_info_api" // service updates (status still from module)
         const val TYPE_WINNIPEG_TRANSIT = "winnipeg_transit" // status & news
 
@@ -53,6 +54,7 @@ class ProviderConfig private constructor(
             TYPE_RSS,
             TYPE_TWITTER,
             TYPE_YOUTUBE,
+            TYPE_RTC_QUEBEC,
             TYPE_STM_INFO_API,
             TYPE_WINNIPEG_TRANSIT,
         )

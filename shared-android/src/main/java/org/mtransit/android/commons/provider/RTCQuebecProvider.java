@@ -19,7 +19,6 @@ import org.mtransit.android.commons.FileUtils;
 import org.mtransit.android.commons.HtmlUtils;
 import org.mtransit.android.commons.MTLog;
 import org.mtransit.android.commons.NetworkUtils;
-import org.mtransit.android.commons.PreferenceUtils;
 import org.mtransit.android.commons.R;
 import org.mtransit.android.commons.SqlUtils;
 import org.mtransit.android.commons.ThreadSafeDateFormatter;
@@ -39,11 +38,16 @@ import org.mtransit.android.commons.data.ServiceUpdateKtxKt;
 import org.mtransit.android.commons.data.ServiceUpdates;
 import org.mtransit.android.commons.data.Stop;
 import org.mtransit.android.commons.helpers.MTDefaultHandler;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.news.NewsTextFormatter;
+import org.mtransit.android.commons.provider.rtcquebec.RtcQuebecConfig;
+import org.mtransit.android.commons.provider.rtcquebec.RtcQuebecDbHelper;
+import org.mtransit.android.commons.provider.rtcquebec.RtcQuebecStorage;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateCleaner;
-import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateDbHelper;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProvider;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderContract;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderExtKt;
@@ -51,6 +55,7 @@ import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
 import org.mtransit.commons.Cleaner;
 import org.mtransit.commons.CollectionUtils;
+import org.mtransit.commons.FeatureFlags;
 import org.mtransit.commons.SourceUtils;
 import org.mtransit.commons.provider.RTCQuebecProviderCommons;
 import org.xml.sax.Attributes;
@@ -83,7 +88,10 @@ import okhttp3.Response;
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-public class RTCQuebecProvider extends MTContentProvider implements StatusProviderContract, ServiceUpdateProviderContract {
+public class RTCQuebecProvider extends MTContentProvider implements
+		ConfigurableProvider,
+		StatusProviderContract,
+		ServiceUpdateProviderContract {
 
 	protected static final String LOG_TAG = RTCQuebecProvider.class.getSimpleName();
 
@@ -93,11 +101,6 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 		return LOG_TAG;
 	}
 
-	/**
-	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
-	 */
-	private static final String PREF_KEY_AGENCY_SERVICE_UPDATE_LAST_UPDATE_MS = RTCQuebecDbHelper.PREF_KEY_AGENCY_SERVICE_UPDATE_LAST_UPDATE_MS;
-
 	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
 		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
@@ -106,28 +109,107 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		ServiceUpdateProvider.append(URI_MATCHER, authority);
+		return URI_MATCHER;
+	}
+
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@Nullable
+	private volatile RtcQuebecConfig config = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		if (this.importedProviderConfig != null) {
+			throw new IllegalStateException("Provider runtime already configured");
+		}
+		if (config.getSchemaVersion() != ProviderConfig.SCHEMA_VERSION) {
+			throw new IllegalArgumentException("Unsupported provider config version");
+		}
+		if (config.getTargetAuthority().trim().isEmpty()) {
+			throw new IllegalArgumentException("Missing RTC Québec config target authority");
+		}
+		this.config = RtcQuebecConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	@NonNull
+	public RtcQuebecConfig getConfig() {
+		RtcQuebecConfig config = this.config;
+		if (config == null) {
+			config = RtcQuebecConfig.fromResources();
+			this.config = config;
+		}
+		return config;
+	}
+
+	@Nullable
+	public RtcQuebecConfig getImportedConfig() {
+		return this.importedProviderConfig == null ? null : this.config;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return RtcQuebecConfig.toProviderConfig(
+				getConfig(),
+				getAuthority(),
+				getSERVICE_UPDATE_TARGET_AUTHORITY(context)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final RtcQuebecDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+		this.currentDbVersion = -1;
+		this.storage = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final boolean imported = this.importedProviderConfig != null;
+			final UriMatcher newUriMatcher = imported ? getNewImportedUriMatcher(authority) : getNewUriMatcher(authority);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.rtc_quebec_authority);
 		}
@@ -135,13 +217,13 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
@@ -149,13 +231,17 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	}
 
 	@Nullable
-	private static String serviceUpdateTargetAuthority = null;
+	private String serviceUpdateTargetAuthority = null;
 
 	/**
 	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getSERVICE_UPDATE_TARGET_AUTHORITY(@NonNull Context context) {
+	private String getSERVICE_UPDATE_TARGET_AUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getTargetAuthority();
+		}
 		if (serviceUpdateTargetAuthority == null) {
 			serviceUpdateTargetAuthority = context.getResources().getString(R.string.rtc_quebec_service_update_for_poi_authority);
 		}
@@ -165,13 +251,13 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	@NonNull
 	@Override
 	public String getServiceUpdateDbTableName() {
-		return RTCQuebecDbHelper.T_RTC_SERVICE_UPDATE;
+		return RtcQuebecDbHelper.T_RTC_SERVICE_UPDATE;
 	}
 
 	@NonNull
 	@Override
 	public String getStatusDbTableName() {
-		return RTCQuebecDbHelper.T_RTC_API_STATUS;
+		return RtcQuebecDbHelper.T_RTC_API_STATUS;
 	}
 
 	@Override
@@ -543,10 +629,30 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 		return Locale.FRENCH.getLanguage();
 	}
 
+	@Nullable
+	private volatile RtcQuebecStorage storage = null;
+
+	@NonNull
+	public RtcQuebecStorage getStorage(@NonNull Context context) {
+		RtcQuebecStorage storage = this.storage;
+		if (storage == null) {
+			synchronized (this) {
+				storage = this.storage;
+				if (storage == null) {
+					final ProviderConfig imported = this.importedProviderConfig;
+					storage = new RtcQuebecStorage(context.getApplicationContext(),
+							imported == null ? null : imported.getAuthorityStoragePrefix());
+					this.storage = storage;
+				}
+			}
+		}
+		return storage;
+	}
+
 	@SuppressWarnings("DeprecatedIsStillUsed")
 	@Deprecated
 	private void updateAgencyServiceUpdateDataIfRequired(@NonNull Context context, boolean inFocus) {
-		long lastUpdateInMs = PreferenceUtils.getPrefLcl(context).getLong(PREF_KEY_AGENCY_SERVICE_UPDATE_LAST_UPDATE_MS, 0L);
+		long lastUpdateInMs = getStorage(context).getServiceUpdateLastUpdateMs(0L);
 		long minUpdateMs = Math.min(getServiceUpdateMaxValidityInMs(), getServiceUpdateValidityInMs(inFocus));
 		long nowInMs = TimeUtils.currentTimeMillis();
 		if (lastUpdateInMs + minUpdateMs > nowInMs) {
@@ -557,7 +663,7 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 
 	@Deprecated
 	private synchronized void updateAgencyServiceUpdateDataIfRequiredSync(@NonNull Context context, long lastUpdateInMs, boolean inFocus) {
-		if (PreferenceUtils.getPrefLcl(context).getLong(PREF_KEY_AGENCY_SERVICE_UPDATE_LAST_UPDATE_MS, 0L) > lastUpdateInMs) {
+		if (getStorage(context).getServiceUpdateLastUpdateMs(0L) > lastUpdateInMs) {
 			return; // too late, another thread already updated
 		}
 		long nowInMs = TimeUtils.currentTimeMillis();
@@ -586,7 +692,7 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 				deleteAllAgencyServiceUpdateData();
 			}
 			cacheServiceUpdates(newServiceUpdates);
-			PreferenceUtils.getPrefLcl(context).edit().putLong(PREF_KEY_AGENCY_SERVICE_UPDATE_LAST_UPDATE_MS, nowInMs).apply();
+			getStorage(context).saveServiceUpdateLastUpdateMs(nowInMs);
 		} // else keep whatever we have until max validity reached
 	}
 
@@ -610,34 +716,41 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	// TODO?
 	// - https://www-api.rtcquebec.ca/api/notices #JSON #2019 #notUpdated
 	// - https://www.rtcquebec.ca/cache/router-routes
-	@Deprecated
-	private static final String AGENCY_URL = "https://www.rtcquebec.ca/rtc/rss.aspx?type=avis&source=mobile";
-
 	private static final String ENCODING = FileUtils.ISO_8859_1;
 
 	private static final String PRIVATE_FILE_NAME = "rtcquebec.xml";
+
+	@NonNull
+	private String getPrivateFileName() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		return imported == null ? PRIVATE_FILE_NAME : imported.getAuthorityStoragePrefix() + "_" + PRIVATE_FILE_NAME;
+	}
 
 	@Deprecated
 	@Nullable
 	private ServiceUpdates loadAgencyServiceUpdateDataFromWWW(@NonNull Context context) {
 		try {
-			String urlString = AGENCY_URL;
+			final String urlString = getConfig().getServiceUpdateUrl();
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			final String sourceLabel = SourceUtils.getSourceLabel(AGENCY_URL);
+			final String sourceLabel = SourceUtils.getSourceLabel(urlString);
 			final Request urlRequest = new Request.Builder().url(urlString).build();
 			try (Response response = getOkHttpClient(context).newCall(urlRequest).execute()) {
 				switch (response.code()) {
 				case HttpURLConnection.HTTP_OK:
-					long newLastUpdateInMs = TimeUtils.currentTimeMillis();
-					SAXParserFactory spf = SAXParserFactory.newInstance();
-					SAXParser sp = spf.newSAXParser();
-					XMLReader xr = sp.getXMLReader();
-					RTCQuebecRSSAvisMobileDataHandler handler =
-							new RTCQuebecRSSAvisMobileDataHandler(getSERVICE_UPDATE_TARGET_AUTHORITY(context), sourceLabel, newLastUpdateInMs,
-									getServiceUpdateMaxValidityInMs());
+					final long newLastUpdateInMs = TimeUtils.currentTimeMillis();
+					final SAXParserFactory spf = SAXParserFactory.newInstance();
+					final SAXParser sp = spf.newSAXParser();
+					final XMLReader xr = sp.getXMLReader();
+					final RTCQuebecRSSAvisMobileDataHandler handler = new RTCQuebecRSSAvisMobileDataHandler(
+							getSERVICE_UPDATE_TARGET_AUTHORITY(context),
+							sourceLabel,
+							newLastUpdateInMs,
+							getServiceUpdateMaxValidityInMs()
+					);
 					xr.setContentHandler(handler);
-					FileUtils.copyToPrivateFile(context, PRIVATE_FILE_NAME, response.body().byteStream(), ENCODING);
-					xr.parse(new InputSource(context.openFileInput(PRIVATE_FILE_NAME)));
+					final String privateFileName = getPrivateFileName();
+					FileUtils.copyToPrivateFile(context, privateFileName, response.body().byteStream(), ENCODING);
+					xr.parse(new InputSource(context.openFileInput(privateFileName)));
 					return handler.getServiceUpdates();
 				default:
 					MTLog.w(this, "ERROR: HTTP URL-Connection Response Code %s (Message: %s)", response.code(),
@@ -865,12 +978,12 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	}
 
 	@Nullable
-	private RTCQuebecDbHelper dbHelper;
+	private RtcQuebecDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
-	private RTCQuebecDbHelper getDBHelper(@NonNull Context context) {
+	private RtcQuebecDbHelper getDBHelper(@NonNull Context context) {
 		if (dbHelper == null) { // initialize
 			dbHelper = getNewDbHelper(context);
 			currentDbVersion = getCurrentDbVersion();
@@ -892,15 +1005,17 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return RTCQuebecDbHelper.getRtcDbVersion(requireContextCompat());
+		return RtcQuebecDbHelper.getRtcDbVersion(requireContextCompat());
 	}
 
 	/**
 	 * Override if multiple {@link RTCQuebecProvider} implementations in same app.
 	 */
 	@NonNull
-	private RTCQuebecDbHelper getNewDbHelper(@NonNull Context context) {
-		return new RTCQuebecDbHelper(context.getApplicationContext());
+	private RtcQuebecDbHelper getNewDbHelper(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new RtcQuebecDbHelper(context.getApplicationContext(), getStorage(context),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -941,6 +1056,9 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = ServiceUpdateProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -955,6 +1073,9 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = ServiceUpdateProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -1358,76 +1479,4 @@ public class RTCQuebecProvider extends MTContentProvider implements StatusProvid
 		}
 	}
 
-	private static class RTCQuebecDbHelper extends MTSQLiteOpenHelper { // stores service updates & statuses
-
-		private static final String LOG_TAG = RTCQuebecDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link RTCQuebecDbHelper} implementations in same app.
-		 */
-		static final String DB_NAME = "rtcquebec.db";
-
-		/**
-		 * Override if multiple {@link RTCQuebecDbHelper} implementations in same app.
-		 */
-		static final String PREF_KEY_AGENCY_SERVICE_UPDATE_LAST_UPDATE_MS = "pRTCQuebecServiceUpdatesLastUpdate";
-
-		static final String T_RTC_SERVICE_UPDATE = ServiceUpdateDbHelper.T_SERVICE_UPDATE;
-
-		private static final String T_RTC_SERVICE_UPDATE_SQL_CREATE = ServiceUpdateDbHelper.getSqlCreateBuilder(T_RTC_SERVICE_UPDATE)
-				.build();
-
-		private static final String T_RTC_SERVICE_UPDATE_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_RTC_SERVICE_UPDATE);
-
-		static final String T_RTC_API_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_RTC_API_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_RTC_API_STATUS).build();
-
-		private static final String T_RTC_API_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_RTC_API_STATUS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link RTCQuebecDbHelper} in same app.
-		 */
-		static int getRtcDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.rtc_quebec_db_version);
-				dbVersion = ServiceUpdateDbHelper.bumpDBVersion(dbVersion);
-			}
-			return dbVersion;
-		}
-
-		@NonNull
-		private final Context context;
-
-		RTCQuebecDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getRtcDbVersion(context));
-			this.context = context;
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_RTC_SERVICE_UPDATE_SQL_DROP);
-			db.execSQL(T_RTC_API_STATUS_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_RTC_SERVICE_UPDATE_SQL_CREATE);
-			db.execSQL(T_RTC_API_STATUS_SQL_CREATE);
-			PreferenceUtils.getPrefLcl(this.context).edit().remove(PREF_KEY_AGENCY_SERVICE_UPDATE_LAST_UPDATE_MS).apply();
-		}
-	}
 }
