@@ -20,6 +20,7 @@ import org.mtransit.android.commons.data.toPOIOrThrow
 import org.mtransit.android.commons.data.toRoute
 import org.mtransit.android.commons.data.toRouteDirection
 import org.mtransit.android.commons.jsonRunCatching
+import org.mtransit.android.commons.provider.common.ConfigurableProvider
 import org.mtransit.android.commons.provider.common.ProviderContract
 import org.mtransit.android.commons.provider.common.sharedJson
 import org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderFilter
@@ -31,7 +32,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-interface VehicleLocationProviderContract : ProviderContract {
+interface VehicleLocationProviderContract : ProviderContract, ConfigurableProvider {
 
     companion object {
         const val VEHICLE_LOCATION_PATH = "vehicle"
