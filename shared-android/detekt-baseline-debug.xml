@@ -250,6 +250,7 @@
     <ID>TooManyFunctions:GTFSRealTimeProviderExt.kt:org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderExt.kt</ID>
     <ID>TooManyFunctions:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider : Loggable</ID>
     <ID>TooManyFunctions:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider : Loggable</ID>
+    <ID>TooManyFunctions:GtfsRealTimeConfig.kt:GtfsRealTimeConfig$Companion</ID>
     <ID>TooManyFunctions:GtfsRealTimeStorage.kt:GtfsRealTimeStorage</ID>
     <ID>TooManyFunctions:GtfsRealtimeExt.kt:GtfsRealtimeExt</ID>
     <ID>TooManyFunctions:InstagramNewsProvider.kt:InstagramNewsProvider : ConfigurableNewsProvider</ID>
