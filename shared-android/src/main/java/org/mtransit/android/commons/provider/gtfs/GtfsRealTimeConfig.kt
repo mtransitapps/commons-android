@@ -157,10 +157,7 @@ data class GtfsRealTimeConfig(
         }
 
         @JvmStatic
-        fun ProviderConfig.fromProviderConfig(): GtfsRealTimeConfig {
-            require(type == ProviderConfig.TYPE_GTFS_REAL_TIME) { "Unsupported GTFS Real-Time config type" }
-            return sharedJson.decodeFromJsonElement(params)
-        }
+        fun ProviderConfig.fromProviderConfig() = sharedJson.decodeFromJsonElement<GtfsRealTimeConfig>(params)
 
         private fun ProviderConfig.decSecret(key: String) = encSecrets[key]?.let { SecureStringUtils.dec(it) }.orEmpty()
 

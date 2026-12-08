@@ -153,9 +153,6 @@ data class NextBusConfig(
         }
 
         @JvmStatic
-        fun ProviderConfig.fromProviderConfig(): NextBusConfig {
-            require(type == ProviderConfig.TYPE_NEXT_BUS) { "Unsupported NextBus config type" }
-            return sharedJson.decodeFromJsonElement(params)
-        }
+        fun ProviderConfig.fromProviderConfig() = sharedJson.decodeFromJsonElement<NextBusConfig>(params)
     }
 }

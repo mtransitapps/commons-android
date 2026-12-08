@@ -1,5 +1,7 @@
 package org.mtransit.android.commons.provider;
 
+import static org.mtransit.android.commons.provider.onebusaway.OneBusAwayConfig.validateProviderConfig;
+
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.content.Context;
@@ -15,11 +17,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.mtransit.android.commons.FileUtils;
+import org.mtransit.android.commons.KeysIds;
 import org.mtransit.android.commons.MTLog;
 import org.mtransit.android.commons.NetworkUtils;
 import org.mtransit.android.commons.R;
-import org.mtransit.android.commons.ResourceUtils;
-import org.mtransit.android.commons.SqlUtils;
+import org.mtransit.android.commons.SecureStringUtils;
 import org.mtransit.android.commons.StringUtils;
 import org.mtransit.android.commons.TimeUtils;
 import org.mtransit.android.commons.UriUtils;
@@ -29,12 +31,17 @@ import org.mtransit.android.commons.data.POIStatus;
 import org.mtransit.android.commons.data.RouteDirectionStop;
 import org.mtransit.android.commons.data.Schedule;
 import org.mtransit.android.commons.data.ScheduleStatusFilter;
-import org.mtransit.android.commons.provider.agency.AgencyUtils;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
+import org.mtransit.android.commons.provider.onebusaway.OneBusAwayConfig;
+import org.mtransit.android.commons.provider.onebusaway.OneBusAwayDbHelper;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
 import org.mtransit.commons.CleanUtils;
+import org.mtransit.commons.FeatureFlags;
 import org.mtransit.commons.SourceUtils;
 import org.mtransit.commons.provider.OneBusAwayProviderCommons;
 
@@ -43,7 +50,6 @@ import java.net.SocketException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.UnknownHostException;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -52,7 +58,7 @@ import java.util.regex.Pattern;
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-public class OneBusAwayProvider extends MTContentProvider implements StatusProviderContract {
+public class OneBusAwayProvider extends MTContentProvider implements ConfigurableProvider, StatusProviderContract {
 
 	protected static final String LOG_TAG = OneBusAwayProvider.class.getSimpleName();
 
@@ -63,34 +69,124 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	}
 
 	@NonNull
+	@Override
+	public String getType() {
+		return ProviderConfig.TYPE_ONE_BUS_AWAY;
+	}
+
+	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
 		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		StatusProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
+		}
+		return URI_MATCHER;
+	}
+
+	@NonNull
+	private String getApiKey(@NonNull Context context, @Nullable String providedEncodedKey) {
+		final String providedKey = SecureStringUtils.dec(providedEncodedKey);
+		if (providedKey != null) {
+			return providedKey;
+		}
+		final ProviderConfig imported = this.importedProviderConfig;
+		return imported == null ? getAPI_KEY(context) : OneBusAwayConfig.getApiKey(imported);
+	}
+
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@Nullable
+	private volatile OneBusAwayConfig config = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		validateProviderConfig(this.importedProviderConfig, config);
+		this.config = OneBusAwayConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	@NonNull
+	public OneBusAwayConfig getConfig() {
+		OneBusAwayConfig config = this.config;
+		if (config == null) {
+			config = OneBusAwayConfig.fromResources(requireContextCompat());
+			this.config = config;
+		}
+		return config;
+	}
+
+	@Nullable
+	public OneBusAwayConfig getImportedConfig() {
+		return this.importedProviderConfig == null ? null : this.config;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return OneBusAwayConfig.toProviderConfig(
+				getConfig(),
+				getAUTHORITY(context),
+				context.getString(R.string.one_bus_away_for_poi_authority),
+				getAPI_KEY(context)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final OneBusAwayDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.one_bus_away_authority);
 		}
@@ -98,44 +194,17 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
 		return authorityUri;
-	}
-
-	@Nullable
-	private static String predictionUrl = null;
-
-	/**
-	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getPREDICTION_URL(@NonNull Context context) {
-		if (predictionUrl == null) {
-			predictionUrl = context.getResources().getString(R.string.one_bus_away_prediction_url_and_stop_tag_and_api_key);
-		}
-		return predictionUrl;
-	}
-
-	@Nullable
-	private static Boolean agencyStopTagIsStopCode = null;
-
-	/**
-	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
-	 */
-	private static boolean isAGENCY_STOP_TAG_IS_STOP_CODE(@NonNull Context context) {
-		if (agencyStopTagIsStopCode == null) {
-			agencyStopTagIsStopCode = context.getResources().getBoolean(R.bool.one_bus_away_stop_tag_is_stop_code);
-		}
-		return agencyStopTagIsStopCode;
 	}
 
 	@Nullable
@@ -150,68 +219,6 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 			apiKey = context.getResources().getString(R.string.one_bus_away_api_key);
 		}
 		return apiKey;
-	}
-
-	@Nullable
-	private static java.util.List<Pattern> scheduleHeadsignCleanRegex = null;
-
-	/**
-	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<Pattern> getSCHEDULE_HEADSIGN_CLEAN_REGEX(@NonNull Context context) {
-		if (scheduleHeadsignCleanRegex == null) {
-			scheduleHeadsignCleanRegex = ResourceUtils.getRegexPatternArray(context,
-					R.array.one_bus_away_schedule_head_sign_clean_regex,
-					Pattern.CASE_INSENSITIVE);
-		}
-		return scheduleHeadsignCleanRegex;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadsignCleanReplacement = null;
-
-	/**
-	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEADSIGN_CLEAN_REPLACEMENT(@NonNull Context context) {
-		if (scheduleHeadsignCleanReplacement == null) {
-			scheduleHeadsignCleanReplacement = Arrays.asList(context.getResources().getStringArray(R.array.one_bus_away_schedule_head_sign_clean_replacement));
-		}
-		return scheduleHeadsignCleanReplacement;
-	}
-
-	@Nullable
-	private static java.util.List<Pattern> directionHeadSignMatchOBARegex = null;
-
-	/**
-	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<Pattern> getDIRECTION_HEAD_SIGN_MATCH_OBA_REGEX(@NonNull Context context) {
-		if (directionHeadSignMatchOBARegex == null) {
-			directionHeadSignMatchOBARegex = ResourceUtils.getRegexPatternArray(context,
-					R.array.one_bus_away_trip_head_sign_match_oba_regex, // do not change to avoid breaking compat w/ old modules
-					Pattern.CASE_INSENSITIVE);
-		}
-		return directionHeadSignMatchOBARegex;
-	}
-
-	@Nullable
-	private static java.util.List<Pattern> directionHeadSignMatchGTFSRegex = null;
-
-	/**
-	 * Override if multiple {@link OneBusAwayProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<Pattern> getDIRECTION_HEAD_SIGN_MATCH_GTFS_REGEX(@NonNull Context context) {
-		if (directionHeadSignMatchGTFSRegex == null) {
-			directionHeadSignMatchGTFSRegex = ResourceUtils.getRegexPatternArray(context,
-					R.array.one_bus_away_trip_head_sign_match_gtfs_regex, // do not change to avoid breaking compat w/ old modules
-					Pattern.CASE_INSENSITIVE);
-		}
-		return directionHeadSignMatchGTFSRegex;
 	}
 
 	@Override
@@ -248,8 +255,8 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	}
 
 	@NonNull
-	private String getStopTag(@NonNull Context context, @NonNull RouteDirectionStop rds) {
-		if (isAGENCY_STOP_TAG_IS_STOP_CODE(context)) {
+	private String getStopTag(@NonNull RouteDirectionStop rds) {
+		if (getConfig().getAgencyStopTagIsStopCode()) {
 			return rds.getStop().getCode();
 		}
 		return String.valueOf(rds.getStop().getId());
@@ -285,22 +292,25 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 		}
 		ScheduleStatusFilter scheduleStatusFilter = (ScheduleStatusFilter) statusFilter;
 		RouteDirectionStop rds = scheduleStatusFilter.getRouteDirectionStop();
-		loadPredictionsFromWWW(requireContextCompat(), rds);
+		final Context context = requireContextCompat();
+		final String apiKey = getApiKey(context, statusFilter.getProvidedEncryptKey(KeysIds.ONE_BUS_AWAY_API_KEY));
+		loadPredictionsFromWWW(context, rds, apiKey);
 		return getCachedStatus(statusFilter);
 	}
 
 	// http://developer.onebusaway.org/modules/onebusaway-application-modules/1.1.14/api/where/methods/arrivals-and-departures-for-stop.html
 	// http://developer.onebusaway.org/modules/onebusaway-application-modules/1.1.14/api/where/elements/arrival-and-departure.html
 	@NonNull
-	private String getStopPredictionsUrlString(@NonNull Context context, @NonNull String apiKey, @NonNull RouteDirectionStop rds) {
-		return String.format(getPREDICTION_URL(context), getStopTag(context, rds), apiKey);
+	private String getStopPredictionsUrlString(@NonNull String apiKey, @NonNull RouteDirectionStop rds) {
+		return String.format(getConfig().getPredictionUrl(), getStopTag(rds), apiKey);
 	}
 
-	private void loadPredictionsFromWWW(@NonNull Context context, @NonNull RouteDirectionStop rds) {
+	private void loadPredictionsFromWWW(@NonNull Context context, @NonNull RouteDirectionStop rds, @NonNull String apiKey) {
 		try {
-			final String urlString = getStopPredictionsUrlString(context, getAPI_KEY(context), rds);
-			MTLog.i(this, "Loading from '%s'...", getStopPredictionsUrlString(context, "API_KEY", rds));
-			final String sourceLabel = SourceUtils.getSourceLabel(getPREDICTION_URL(context));
+			final String urlString = getStopPredictionsUrlString(apiKey, rds);
+			MTLog.i(this, "Loading from '%s'...", getStopPredictionsUrlString("API_KEY", rds));
+			final OneBusAwayConfig config = getConfig();
+			final String sourceLabel = SourceUtils.getSourceLabel(config.getPredictionUrl());
 			final URL url = new URL(urlString);
 			final URLConnection urlc = url.openConnection();
 			NetworkUtils.setupUrlConnection(urlc);
@@ -312,7 +322,7 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 				MTLog.d(this, "loadPredictionsFromWWW() > jsonString: %s.", jsonString);
 				final Collection<POIStatus> statuses = OneBusAwayProviderExtKt.toStatusesOrNull(
 						jsonString,
-						AgencyUtils.getAgencyTimeZoneId(context),
+						config.getTimeZoneId(),
 						() -> new Schedule(
 								null,
 								getAgencyRouteStopTagTargetUUID(rds),
@@ -321,13 +331,13 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 								newLastUpdateInMs,
 								PROVIDER_PRECISION_IN_MS,
 								false,
-								AgencyUtils.getAgencyTimeZoneId(context),
+								config.getTimeZoneId(),
 								sourceLabel,
 								false
 						),
-						(tripHeadsign, forRds) -> forRds ? cleanDirectionHeadsign(context, tripHeadsign, rds) : cleanDirectionHeadsign(context, tripHeadsign),
+						(tripHeadsign, forRds) -> forRds ? cleanDirectionHeadsign(context, tripHeadsign, rds) : cleanDirectionHeadsign(tripHeadsign),
 						(jRouteId, jRouteShortName) -> isSameRoute(rds, jRouteId, jRouteShortName),
-						(jTripHeadsign) -> isSameDirection(context, rds, jTripHeadsign)
+						(jTripHeadsign) -> isSameDirection(rds, jTripHeadsign)
 				);
 				StatusProvider.deleteCachedStatus(this, Collections.singleton(getAgencyRouteStopTagTargetUUID(rds)));
 				MTLog.i(this, "Found %d schedule statuses.", (statuses == null ? 0 : statuses.size()));
@@ -356,10 +366,10 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 
 	protected static final long PROVIDER_PRECISION_IN_MS = TimeUnit.SECONDS.toMillis(10L);
 
-	private String cleanDirectionHeadsign(@NonNull Context context, @NonNull String tripHeadsign) {
+	private String cleanDirectionHeadsign(@NonNull String tripHeadsign) {
 		try {
-			final List<Pattern> patterns = getSCHEDULE_HEADSIGN_CLEAN_REGEX(context);
-			final List<String> replacements = getSCHEDULE_HEADSIGN_CLEAN_REPLACEMENT(context);
+			final List<Pattern> patterns = getConfig().getScheduleHeadSignCleanPatterns();
+			final List<String> replacements = getConfig().getScheduleHeadSignCleanReplacement();
 			for (int c = 0; c < patterns.size(); c++) {
 				try {
 					final Pattern pattern = patterns.get(c);
@@ -408,12 +418,12 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 		return same;
 	}
 
-	private boolean isSameDirection(@NonNull Context context, @NonNull RouteDirectionStop rds, @NonNull String jTripHeadsign) {
+	private boolean isSameDirection(@NonNull RouteDirectionStop rds, @NonNull String jTripHeadsign) {
 		switch (rds.getDirection().getHeadsignType()) {
 		case Direction.HEADSIGN_TYPE_STRING:
 			final String gtfsDirectionHeadSign = rds.getDirection().getHeadsignValue();
-			final List<Pattern> obaRegexList = getDIRECTION_HEAD_SIGN_MATCH_OBA_REGEX(context);
-			final List<Pattern> gtfsRegexList = getDIRECTION_HEAD_SIGN_MATCH_GTFS_REGEX(context);
+			final List<Pattern> obaRegexList = getConfig().getTripHeadSignMatchOBAPatterns();
+			final List<Pattern> gtfsRegexList = getConfig().getTripHeadSignMatchGTFSPatterns();
 			if (obaRegexList.isEmpty() && gtfsRegexList.isEmpty()) {
 				return true; // no check = all trips match
 			}
@@ -457,7 +467,7 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	@Nullable
 	private OneBusAwayDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
 	private OneBusAwayDbHelper getDBHelper(@NonNull Context context) {
@@ -510,6 +520,9 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = StatusProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -520,6 +533,9 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = StatusProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -558,63 +574,9 @@ public class OneBusAwayProvider extends MTContentProvider implements StatusProvi
 	 */
 	@NonNull
 	public OneBusAwayDbHelper getNewDbHelper(@NonNull Context context) {
-		return new OneBusAwayDbHelper(context.getApplicationContext());
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new OneBusAwayDbHelper(context.getApplicationContext(),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
-	public static class OneBusAwayDbHelper extends MTSQLiteOpenHelper {
-
-		private static final String LOG_TAG = OneBusAwayDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link OneBusAwayDbHelper} implementations in same app.
-		 */
-		protected static final String DB_NAME = "oba.db";
-
-		static final String T_ONE_BUS_AWAY_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_ONE_BUS_AWAY_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_ONE_BUS_AWAY_STATUS).build();
-
-		private static final String T_ONE_BUS_AWAY_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_ONE_BUS_AWAY_STATUS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link OneBusAwayDbHelper} in same app.
-		 */
-		public static int getOneBusAwayDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.one_bus_away_db_version);
-			}
-			return dbVersion;
-		}
-
-		OneBusAwayDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getOneBusAwayDbVersion(context));
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_ONE_BUS_AWAY_STATUS_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		public boolean isDbExist(@NonNull Context context) {
-			return SqlUtils.isDbExist(context, DB_NAME);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_ONE_BUS_AWAY_STATUS_SQL_CREATE);
-		}
-	}
 }

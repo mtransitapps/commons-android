@@ -1,12 +1,11 @@
 package org.mtransit.android.commons.provider.bike;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.database.sqlite.SQLiteDatabase;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
-import org.mtransit.android.commons.PreferenceUtils;
 import org.mtransit.android.commons.R;
 import org.mtransit.android.commons.SqlUtils;
 import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
@@ -28,15 +27,6 @@ public class BikeStationDbHelper extends MTSQLiteOpenHelper {
 	 */
 	protected static final String DB_NAME = "bikestation.db";
 
-	/**
-	 * Override if multiple {@link BikeStationDbHelper} implementations in same app.
-	 */
-	public static final String PREF_KEY_LAST_UPDATE_MS = "pBikeStationLastUpdate";
-	/**
-	 * Override if multiple {@link BikeStationDbHelper} implementations in same app.
-	 */
-	public static final String PREF_KEY_STATUS_LAST_UPDATE_MS = "pBikeStationStatusLastUpdate";
-
 	static final String T_BIKE_STATION = POIProvider.POIDbHelper.T_POI;
 	private static final String T_BIKE_STATION_SQL_CREATE = POIProvider.POIDbHelper.getSqlCreateBuilder(T_BIKE_STATION).build();
 	private static final String T_BIKE_STATION_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_BIKE_STATION);
@@ -50,7 +40,7 @@ public class BikeStationDbHelper extends MTSQLiteOpenHelper {
 	/**
 	 * Override if multiple {@link BikeStationDbHelper} in same app.
 	 */
-	public static int getBikeStationDbVersion(@NonNull Context context) {
+	static int getBikeStationDbVersion(@NonNull Context context) {
 		if (dbVersion < 0) {
 			dbVersion = context.getResources().getInteger(R.integer.bike_station_db_version);
 		}
@@ -58,11 +48,20 @@ public class BikeStationDbHelper extends MTSQLiteOpenHelper {
 	}
 
 	@NonNull
-	private final Context context;
+	private final String dbName;
 
-	BikeStationDbHelper(@NonNull Context context) {
-		super(context, DB_NAME, null, getBikeStationDbVersion(context));
-		this.context = context;
+	@NonNull
+	private final BikeStationStorage storage;
+
+	BikeStationDbHelper(@NonNull Context context, @NonNull BikeStationStorage storage, @Nullable String prefix) {
+		super(context, getDbName(prefix), null, getBikeStationDbVersion(context));
+		this.storage = storage;
+		this.dbName = getDbName(prefix);
+	}
+
+	@NonNull
+	public static String getDbName(@Nullable String prefix) {
+		return prefix == null ? DB_NAME : prefix + "_" + DB_NAME;
 	}
 
 	@Override
@@ -78,15 +77,12 @@ public class BikeStationDbHelper extends MTSQLiteOpenHelper {
 	}
 
 	public boolean isDbExist(@NonNull Context context) {
-		return SqlUtils.isDbExist(context, DB_NAME);
+		return SqlUtils.isDbExist(context, this.dbName);
 	}
 
 	private void initAllDbTables(@NonNull SQLiteDatabase db) {
 		db.execSQL(T_BIKE_STATION_SQL_CREATE);
 		db.execSQL(T_BIKE_STATION_STATUS_SQL_CREATE);
-		final SharedPreferences.Editor editor = PreferenceUtils.getPrefLcl(this.context).edit();
-		editor.remove(PREF_KEY_LAST_UPDATE_MS);
-		editor.remove(PREF_KEY_STATUS_LAST_UPDATE_MS);
-		editor.apply();
+		this.storage.clearLastUpdates();
 	}
 }

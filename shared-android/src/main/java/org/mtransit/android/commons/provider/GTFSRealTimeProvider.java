@@ -130,13 +130,16 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private static UriMatcher getNewImportedUriMatcher(String authority, @NonNull GtfsRealTimeConfig config) {
+	private static UriMatcher getNewImportedUriMatcher(String authority, @NonNull ProviderConfig config) {
 		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
-		if (config.getSupportsServiceUpdates()) {
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_SERVICE_UPDATE)) {
 			ServiceUpdateProvider.append(URI_MATCHER, authority);
 		}
-		if (config.getSupportsVehicleLocations()) {
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_VEHICLE_LOCATION)) {
 			VehicleLocationProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
 		}
 		return URI_MATCHER;
 	}
@@ -221,8 +224,10 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
 			final String authority = getAUTHORITY(context);
-			final GtfsRealTimeConfig imported = getImportedConfig();
-			final UriMatcher newUriMatcher = imported == null ? getNewUriMatcher(authority) : getNewImportedUriMatcher(authority, imported);
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
 			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
 				ProviderConfigContract.append(newUriMatcher, authority);
 			}

@@ -120,11 +120,17 @@ public class NextBusProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority) {
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
 		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
-		ServiceUpdateProvider.append(URI_MATCHER, authority);
-		VehicleLocationProvider.append(URI_MATCHER, authority); // imported config not for status (for now)
-		StatusProvider.append(URI_MATCHER, authority);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_SERVICE_UPDATE)) {
+			ServiceUpdateProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_VEHICLE_LOCATION)) {
+			VehicleLocationProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
+		}
 		return URI_MATCHER;
 	}
 
@@ -203,9 +209,11 @@ public class NextBusProvider extends MTContentProvider implements
 	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
 			final String authority = getAUTHORITY(context);
-			final boolean imported = this.importedProviderConfig != null;
-			final UriMatcher newUriMatcher = imported ? getNewImportedUriMatcher(authority) : getNewUriMatcher(authority);
-			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported) {
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
 				ProviderConfigContract.append(newUriMatcher, authority);
 			}
 			uriMatcher = newUriMatcher;

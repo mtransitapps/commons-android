@@ -22,7 +22,10 @@ import org.mtransit.android.commons.data.DefaultPOI;
 import org.mtransit.android.commons.data.POI;
 import org.mtransit.android.commons.data.POIStatus;
 import org.mtransit.android.commons.data.POITools;
+import org.mtransit.android.commons.provider.bike.BikeStationConfig;
 import org.mtransit.android.commons.provider.bike.BikeStationProvider;
+import org.mtransit.android.commons.provider.bike.BikeStationStorage;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
 import org.mtransit.android.commons.provider.gbfs.GBFSStorage;
 import org.mtransit.android.commons.provider.poi.POIProvider;
 import org.mtransit.android.commons.provider.poi.POIProviderContract;
@@ -43,7 +46,7 @@ import javax.net.ssl.SSLHandshakeException;
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-public class GBFSProvider extends BikeStationProvider {
+public class GBFSProvider extends BikeStationProvider { // Bike Station provider (very basic GBFS support)
 
 	protected static final String LOG_TAG = GBFSProvider.class.getSimpleName();
 
@@ -51,6 +54,17 @@ public class GBFSProvider extends BikeStationProvider {
 	@Override
 	public String getLogTag() {
 		return LOG_TAG;
+	}
+
+	@NonNull
+	@Override
+	public String getType() {
+		return ProviderConfig.TYPE_GBFS;
+	}
+
+	@Nullable
+	public BikeStationConfig getImportedConfig() {
+		return hasImportedProviderConfig() ? getConfig() : null;
 	}
 
 	@NonNull
@@ -131,7 +145,7 @@ public class GBFSProvider extends BikeStationProvider {
 	@Nullable
 	private HashSet<DefaultPOI> loadBikeStationDataFromWWW(Context context) {
 		try {
-			String urlString = getDATA_URL(context);
+			String urlString = getConfig().getDataUrl();
 			urlString += "en/"; // TODO support fr...
 			urlString += "station_information.json";
 			MTLog.i(this, "Loading from '%s'...", urlString);
@@ -177,21 +191,16 @@ public class GBFSProvider extends BikeStationProvider {
 		}
 	}
 
-	private volatile GBFSStorage storage = null;
-
+	@Override
 	@NonNull
-	private GBFSStorage getStorage(@NonNull Context context) {
-		GBFSStorage storage = this.storage;
-		if (storage == null) {
-			synchronized (this) {
-				storage = this.storage;
-				if (storage == null) {
-					storage = new GBFSStorage(context.getApplicationContext());
-					this.storage = storage;
-				}
-			}
-		}
-		return storage;
+	public GBFSStorage getStorage(@NonNull Context context) {
+		return (GBFSStorage) super.getStorage(context);
+	}
+
+	@Override
+	@NonNull
+	protected BikeStationStorage createStorage(@NonNull Context context, @Nullable String prefix) {
+		return new GBFSStorage(context, prefix);
 	}
 
 	@NonNull
@@ -254,11 +263,12 @@ public class GBFSProvider extends BikeStationProvider {
 	private HashSet<POIStatus> loadBikeStationStatusDataFromWWW() {
 		try {
 			final Context context = requireContextCompat();
-			String urlString = getDATA_URL(context);
+			final String dataUrl = getConfig().getDataUrl();
+			String urlString = dataUrl;
 			urlString += "en/"; // TODO support fr...
 			urlString += "station_status.json";
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			final String sourceLabel = SourceUtils.getSourceLabel(getDATA_URL(context));
+			final String sourceLabel = SourceUtils.getSourceLabel(dataUrl);
 			final URL url = new URL(urlString);
 			final URLConnection urlc = url.openConnection();
 			NetworkUtils.setupUrlConnection(urlc);
@@ -310,12 +320,13 @@ public class GBFSProvider extends BikeStationProvider {
 		try {
 			final String authority = getAUTHORITY(context);
 			final long statusMaxValidityInMs = getStatusMaxValidityInMs();
-			final int value1Color = getValue1Color(context);
-			final int value1ColorBg = getValue1ColorBg(context);
-			final int value1SubValue1Color = getValue1SubValue1Color(context);
-			final int value1SubValue1ColorBg = getValue1SubValue1ColorBg(context);
-			final int value2Color = getValue2Color(context);
-			final int value2ColorBg = getValue2ColorBg(context);
+			final BikeStationConfig config = getConfig();
+			final int value1Color = config.getValue1Color();
+			final int value1ColorBg = config.getValue1ColorBg();
+			final int value1SubValue1Color = config.getValue1SubValue1Color();
+			final int value1SubValue1ColorBg = config.getValue1SubValue1ColorBg();
+			final int value2Color = config.getValue2Color();
+			final int value2ColorBg = config.getValue2ColorBg();
 			for (JStationStatus.JData.JStation jStation : jStations) {
 				final POIStatus newBikeStationStatus = parseAgencyJsonStationStatus(
 						authority,
@@ -642,7 +653,7 @@ public class GBFSProvider extends BikeStationProvider {
 				}
 
 				@Nullable
-				public JNumBikesAvailableTypes getNumBikesAvailableTypes() {
+				JNumBikesAvailableTypes getNumBikesAvailableTypes() {
 					return numBikesAvailableTypes;
 				}
 
@@ -707,7 +718,7 @@ public class GBFSProvider extends BikeStationProvider {
 					}
 
 					@Nullable
-					public Integer getEBikes() {
+					Integer getEBikes() {
 						return eBikes;
 					}
 

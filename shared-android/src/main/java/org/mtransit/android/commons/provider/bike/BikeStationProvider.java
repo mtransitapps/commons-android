@@ -1,5 +1,7 @@
 package org.mtransit.android.commons.provider.bike;
 
+import static org.mtransit.android.commons.provider.bike.BikeStationConfig.validateProviderConfig;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.UriMatcher;
@@ -9,13 +11,11 @@ import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.text.TextUtils;
 
-import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.annotation.WorkerThread;
 import androidx.collection.ArrayMap;
-import androidx.core.content.ContextCompat;
 
 import org.mtransit.android.commons.AppUpdateUtils;
 import org.mtransit.android.commons.LocationUtils;
@@ -32,15 +32,23 @@ import org.mtransit.android.commons.data.DataSourceTypeId;
 import org.mtransit.android.commons.data.POI;
 import org.mtransit.android.commons.data.POIStatus;
 import org.mtransit.android.commons.provider.agency.AgencyProvider;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.poi.POIProvider;
 import org.mtransit.android.commons.provider.poi.POIProviderContract;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
+import org.mtransit.commons.FeatureFlags;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-public abstract class BikeStationProvider extends AgencyProvider implements POIProviderContract, StatusProviderContract {
+public abstract class BikeStationProvider extends AgencyProvider implements
+		ConfigurableProvider,
+		POIProviderContract,
+		StatusProviderContract {
 
 	private static final String LOG_TAG = BikeStationProvider.class.getSimpleName();
 
@@ -51,32 +59,44 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 	}
 
 	@Nullable
-	private BikeStationDbHelper dbHelper;
+	protected BikeStationDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link BikeStationProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link BikeStationProvider} implementations in same app.
 	 */
 	@NonNull
-	protected static String getAUTHORITY(@NonNull Context context) {
+	protected String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.bike_station_authority);
 		}
@@ -84,13 +104,13 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link BikeStationProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITYURI(@NonNull Context context) {
+	private Uri getAUTHORITYURI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
@@ -98,110 +118,55 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 	}
 
 	@Nullable
-	private static String dataUrl = null;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@NonNull
-	public static String getDATA_URL(@NonNull Context context) {
-		if (dataUrl == null) {
-			dataUrl = context.getResources().getString(R.string.bike_station_data_url);
-		}
-		return dataUrl;
-	}
+	private volatile ProviderConfig importedProviderConfig = null;
 
 	@Nullable
-	private static String timeZone = null;
+	private volatile BikeStationConfig config = null;
 
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@SuppressWarnings("unused")
+	@Override
+	public final void configureProviderConfig(@NonNull ProviderConfig config) {
+		validateProviderConfig(this.importedProviderConfig, config);
+		this.config = BikeStationConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
 	@NonNull
-	public static String getTIME_ZONE(@NonNull Context context) {
-		if (timeZone == null) {
-			timeZone = context.getResources().getString(R.string.bike_station_timezone);
+	public BikeStationConfig getConfig() {
+		BikeStationConfig config = this.config;
+		if (config == null) {
+			config = BikeStationConfig.fromResources(requireContextCompat());
+			this.config = config;
 		}
-		return timeZone;
+		return config;
 	}
 
-	private static int value1Color = -1;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@ColorInt
-	public static int getValue1Color(@NonNull Context context) {
-		if (value1Color < 0) {
-			value1Color = ContextCompat.getColor(context, R.color.bike_station_value1_color);
-		}
-		return value1Color;
+	protected boolean hasImportedProviderConfig() {
+		return this.importedProviderConfig != null;
 	}
 
-	private static int value1ColorBg = -1;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@ColorInt
-	public static int getValue1ColorBg(@NonNull Context context) {
-		if (value1ColorBg < 0) {
-			value1ColorBg = ContextCompat.getColor(context, R.color.bike_station_value1_color_bg);
+	@NonNull
+	@Override
+	public final ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
 		}
-		return value1ColorBg;
+		final Context context = requireContextCompat();
+		return BikeStationConfig.toProviderConfig(
+				getConfig(),
+				getAUTHORITY(context),
+				context.getString(R.string.bike_station_status_for_poi_authority)
+		);
 	}
 
-	private static int value1SubValue1Color = -1;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@ColorInt
-	public static int getValue1SubValue1Color(@NonNull Context context) {
-		if (value1SubValue1Color < 0) {
-			value1SubValue1Color = ContextCompat.getColor(context, R.color.bike_station_value1_sub_value1_color);
+	@Override
+	public final synchronized void closeConfiguredRuntime() {
+		final BikeStationDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
 		}
-		return value1SubValue1Color;
-	}
-
-	private static int value1ColorSubValue1Bg = -1;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@ColorInt
-	public static int getValue1SubValue1ColorBg(@NonNull Context context) {
-		if (value1ColorSubValue1Bg < 0) {
-			value1ColorSubValue1Bg = ContextCompat.getColor(context, R.color.bike_station_value1_sub_value1_color_bg);
-		}
-		return value1ColorSubValue1Bg;
-	}
-
-	private static int value2Color = -1;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@ColorInt
-	public static int getValue2Color(@NonNull Context context) {
-		if (value2Color < 0) {
-			value2Color = ContextCompat.getColor(context, R.color.bike_station_value2_color);
-		}
-		return value2Color;
-	}
-
-	private static int value2ColorBg = -1;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	@ColorInt
-	public static int getValue2ColorBg(@NonNull Context context) {
-		if (value2ColorBg < 0) {
-			value2ColorBg = ContextCompat.getColor(context, R.color.bike_station_value2_color_bg);
-		}
-		return value2ColorBg;
+		this.dbHelper = null;
+		this.storage = null;
 	}
 
 	@NonNull
@@ -316,7 +281,18 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 
 	@Nullable
 	@Override
-	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String
+			sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
+		if (this.importedProviderConfig != null) {
+			final Cursor statusCursor = StatusProvider.queryS(this, uri, selection);
+			if (statusCursor != null) {
+				return statusCursor;
+			}
+			throw new IllegalArgumentException(String.format("Unknown URI (query): '%s'", uri));
+		}
 		try {
 			Cursor cursor = super.queryMT(uri, projection, selection, selectionArgs, sortOrder);
 			if (cursor != null) {
@@ -357,6 +333,16 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
+		if (this.importedProviderConfig != null) {
+			final String statusType = StatusProvider.getTypeS(this, uri);
+			if (statusType != null) {
+				return statusType;
+			}
+			throw new IllegalArgumentException(String.format("Unknown URI (type): '%s'", uri));
+		}
 		String type = POIProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -417,10 +403,19 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 
 	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
-		UriMatcher URI_MATCHER = AgencyProvider.getNewUriMatcher(authority);
+		final UriMatcher URI_MATCHER = AgencyProvider.getNewUriMatcher(authority);
 		StatusProvider.append(URI_MATCHER, authority);
 		POIProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
+	}
+
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
+		final UriMatcher uriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(uriMatcher, authority);
+		}
+		return uriMatcher;
 	}
 
 	@Override
@@ -553,7 +548,8 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 	 */
 	@NonNull
 	public String getDbName() {
-		return BikeStationDbHelper.DB_NAME;
+		final ProviderConfig imported = this.importedProviderConfig;
+		return BikeStationDbHelper.getDbName(imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -581,12 +577,38 @@ public abstract class BikeStationProvider extends AgencyProvider implements POIP
 		return BikeStationDbHelper.getBikeStationDbVersion(context);
 	}
 
+	private volatile BikeStationStorage storage = null;
+
+	@NonNull
+	public BikeStationStorage getStorage(@NonNull Context context) {
+		BikeStationStorage storage = this.storage;
+		if (storage == null) {
+			synchronized (this) {
+				storage = this.storage;
+				if (storage == null) {
+					final ProviderConfig imported = this.importedProviderConfig;
+					storage = createStorage(context.getApplicationContext(),
+							imported == null ? null : imported.getAuthorityStoragePrefix());
+					this.storage = storage;
+				}
+			}
+		}
+		return storage;
+	}
+
+	@NonNull
+	protected BikeStationStorage createStorage(@NonNull Context context, @Nullable String prefix) {
+		return new BikeStationStorage(context, prefix);
+	}
+
 	/**
 	 * Override if multiple {@link BikeStationProvider} implementations in same app.
 	 */
 	@NonNull
 	public BikeStationDbHelper getNewDbHelper(@NonNull Context context) {
-		return new BikeStationDbHelper(context.getApplicationContext());
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new BikeStationDbHelper(context.getApplicationContext(), getStorage(context),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@Nullable

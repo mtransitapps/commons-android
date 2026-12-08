@@ -17,13 +17,25 @@ abstract class ConfigurableNewsProvider : NewsProvider() {
         private set
 
     private val uriMatcher: UriMatcher by lazy {
-        getNewUriMatcher(authority).also {
-            @Suppress("SimplifyBooleanWithConstants")
-            if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || importedProviderConfig != null) {
-                ProviderConfigContract.append(it, authority)
+        val imported = importedProviderConfig
+        val newUriMatcher = if (imported == null) {
+            getNewUriMatcher(authority)
+        } else {
+            getNewImportedUriMatcher(authority, imported)
+        }
+        @Suppress("SimplifyBooleanWithConstants")
+        if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+            ProviderConfigContract.append(newUriMatcher, authority)
+        }
+        newUriMatcher
+    }
+
+    private fun getNewImportedUriMatcher(authority: String, config: ProviderConfig) =
+        UriMatcher(UriMatcher.NO_MATCH).apply {
+            if (ProviderConfig.CAPABILITY_NEWS in config.capabilities) {
+                append(this, authority)
             }
         }
-    }
 
     override val URI_MATCHER: UriMatcher get() = uriMatcher
 

@@ -33,13 +33,17 @@ class ProviderConfig private constructor(
         const val SCHEMA_VERSION = 1 // avoid changing schema version, try to stay backward compatible with old modules
 
         const val TYPE_GTFS_REAL_TIME = "gtfs_rt" // vehicle locations & service updates (status still from module)
+        const val TYPE_GBFS = "gbfs" // status only
         const val TYPE_NEXT_BUS = "next_bus" // vehicle locations & service updates (status still from module)
+        const val TYPE_ONE_BUS_AWAY = "one_bus_away" // status only
+        const val TYPE_CLEVER_DEVICES = "clever_devices" // status only
 
         const val TYPE_INSTAGRAM = "instagram"
         const val TYPE_RSS = "rss"
         const val TYPE_TWITTER = "twitter"
         const val TYPE_YOUTUBE = "youtube"
 
+        const val TYPE_REGINA_TRANSIT = "regina_transit" // status only
         const val TYPE_RTC_QUEBEC = "rtc_quebec" // service updates (status still from module)
         const val TYPE_STM_INFO_API = "stm_info_api" // service updates (status still from module)
         const val TYPE_WINNIPEG_TRANSIT = "winnipeg_transit" // status & news
@@ -52,11 +56,15 @@ class ProviderConfig private constructor(
         @Retention(AnnotationRetention.SOURCE)
         @StringDef(
             TYPE_GTFS_REAL_TIME,
+            TYPE_GBFS,
             TYPE_NEXT_BUS,
+            TYPE_ONE_BUS_AWAY,
+            TYPE_CLEVER_DEVICES,
             TYPE_INSTAGRAM,
             TYPE_RSS,
             TYPE_TWITTER,
             TYPE_YOUTUBE,
+            TYPE_REGINA_TRANSIT,
             TYPE_RTC_QUEBEC,
             TYPE_STM_INFO_API,
             TYPE_WINNIPEG_TRANSIT,

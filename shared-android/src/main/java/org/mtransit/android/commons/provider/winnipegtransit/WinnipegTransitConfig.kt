@@ -80,9 +80,6 @@ data class WinnipegTransitConfig(
         }
 
         @JvmStatic
-        fun ProviderConfig.fromProviderConfig(): WinnipegTransitConfig {
-            require(type == ProviderConfig.TYPE_WINNIPEG_TRANSIT) { "Unsupported Winnipeg Transit config type" }
-            return sharedJson.decodeFromJsonElement(params)
-        }
+        fun ProviderConfig.fromProviderConfig() = sharedJson.decodeFromJsonElement<WinnipegTransitConfig>(params)
     }
 }

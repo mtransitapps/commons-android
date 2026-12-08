@@ -7,6 +7,7 @@ import org.mtransit.android.commons.data.RouteDirectionStop;
 import org.mtransit.android.commons.data.ScheduleTimestamps;
 import org.mtransit.android.commons.provider.common.ProviderContract;
 
+// TODO later: ConfigurableProvider (when GTFS db is available in app)
 public interface ScheduleTimestampsProviderContract extends ProviderContract {
 
 	String SCHEDULE_TIMESTAMPS_PATH = "schedule";

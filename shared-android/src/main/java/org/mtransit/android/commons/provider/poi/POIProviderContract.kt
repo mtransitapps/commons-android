@@ -32,6 +32,7 @@ import org.mtransit.commons.toJsonElement
 import java.util.Locale
 import kotlin.time.Duration.Companion.days
 
+// TODO later: ConfigurableProvider (when GTFS db is available in app)
 interface POIProviderContract : ProviderContract {
 
     companion object {

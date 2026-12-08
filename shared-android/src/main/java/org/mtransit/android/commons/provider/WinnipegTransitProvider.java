@@ -88,6 +88,18 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_NEWS)) {
+			NewsProvider.append(URI_MATCHER, authority);
+		}
+		return URI_MATCHER;
+	}
+
 	@ProviderType
 	@Override
 	public @NonNull String getType() {
@@ -156,8 +168,11 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
 			final String authority = getAUTHORITY(context);
-			final UriMatcher newUriMatcher = getNewUriMatcher(authority);
-			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || this.importedProviderConfig != null) {
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
 				ProviderConfigContract.append(newUriMatcher, authority);
 			}
 			uriMatcher = newUriMatcher;

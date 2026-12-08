@@ -71,9 +71,6 @@ data class RtcQuebecConfig(
         }
 
         @JvmStatic
-        fun ProviderConfig.fromProviderConfig(): RtcQuebecConfig {
-            require(type == ProviderConfig.TYPE_RTC_QUEBEC) { "Unsupported RTC Québec config type" }
-            return sharedJson.decodeFromJsonElement(params)
-        }
+        fun ProviderConfig.fromProviderConfig() = sharedJson.decodeFromJsonElement<RtcQuebecConfig>(params)
     }
 }

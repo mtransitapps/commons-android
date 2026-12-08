@@ -93,10 +93,7 @@ data class StmInfoApiConfig @JvmOverloads constructor(
         }
 
         @JvmStatic
-        fun ProviderConfig.fromProviderConfig(): StmInfoApiConfig {
-            require(type == ProviderConfig.TYPE_STM_INFO_API) { "Unsupported STM Info API config type" }
-            return sharedJson.decodeFromJsonElement(params)
-        }
+        fun ProviderConfig.fromProviderConfig() = sharedJson.decodeFromJsonElement<StmInfoApiConfig>(params)
 
         private fun ProviderConfig.decSecret(key: String) = encSecrets[key]?.let { SecureStringUtils.dec(it) }.orEmpty()
 
