@@ -133,8 +133,8 @@ data class GtfsRealTimeConfig(
         ) = ProviderConfig.create(
             type = ProviderConfig.TYPE_GTFS_REAL_TIME,
             capabilities = buildSet {
-                if (supportsVehicleLocations) add(ProviderConfig.CAPABILITY_VEHICLE_LOCATION)
                 if (supportsServiceUpdates) add(ProviderConfig.CAPABILITY_SERVICE_UPDATE)
+                if (supportsVehicleLocations) add(ProviderConfig.CAPABILITY_VEHICLE_LOCATION)
             },
             authority = authority,
             targetAuthority = targetAuthority,
@@ -148,6 +148,13 @@ data class GtfsRealTimeConfig(
             },
             encoder = encoder,
         )
+
+        @JvmStatic
+        fun validateProviderConfig(imported: ProviderConfig?, config: ProviderConfig) {
+            ProviderConfig.validateProviderConfig(imported, config, ProviderConfig.TYPE_GTFS_REAL_TIME)
+            require(config.targetAuthority.trim().isNotEmpty()) { "Missing provider config target authority" }
+            require(config.capabilities.isNotEmpty()) { "Missing GTFS Real-Time config capabilities" }
+        }
 
         @JvmStatic
         fun ProviderConfig.fromProviderConfig(): GtfsRealTimeConfig {

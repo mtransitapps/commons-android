@@ -25,6 +25,7 @@ import org.mtransit.android.commons.UriUtils;
 import org.mtransit.android.commons.data.News;
 import org.mtransit.android.commons.helpers.MTDefaultHandler;
 import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType;
 import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider;
 import org.mtransit.android.commons.provider.news.NewsProvider;
 import org.mtransit.android.commons.provider.news.NewsProviderContract;
@@ -82,6 +83,12 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 		return LOG_TAG;
 	}
 
+	@ProviderType
+	@Override
+	public @NonNull String getType() {
+		return ProviderConfig.TYPE_RSS;
+	}
+
 	@Nullable
 	private volatile RssNewsConfig rssNewsConfig = null;
 
@@ -107,14 +114,14 @@ public class RSSNewsProvider extends ConfigurableNewsProvider {
 		final ProviderConfig imported = getImportedProviderConfig();
 		if (imported != null) return imported;
 		final RssNewsConfig config = getConfig();
-		final String target = RssNewProviderUtils.getDefaultTargetAuthority(requireContextCompat(), null); // default target for all feeds
-		if (target == null) {
-			MTLog.w(this, "No default target UUID for '%s'!", getAuthority());
+		final String targetAuthority = RssNewProviderUtils.getDefaultTargetAuthority(requireContextCompat(), null); // default target for all feeds
+		if (targetAuthority == null) {
+			throw new IllegalStateException("No default target UUID for '" + getAuthority() + "'!");
 		}
 		return RssNewsConfig.toProviderConfig(
 				config,
 				getAuthority(),
-				target != null ? target : StringUtils.EMPTY
+				targetAuthority
 		);
 	}
 

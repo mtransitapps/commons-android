@@ -1,5 +1,7 @@
 package org.mtransit.android.commons.provider;
 
+import static org.mtransit.android.commons.provider.winnipegtransit.WinnipegTransitConfig.validateProviderConfig;
+
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.content.Context;
@@ -36,6 +38,7 @@ import org.mtransit.android.commons.data.ScheduleStatusFilter;
 import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
 import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType;
 import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.news.NewsProvider;
 import org.mtransit.android.commons.provider.news.NewsProviderContract;
@@ -85,6 +88,12 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 		return URI_MATCHER;
 	}
 
+	@ProviderType
+	@Override
+	public @NonNull String getType() {
+		return ProviderConfig.TYPE_WINNIPEG_TRANSIT;
+	}
+
 	@Nullable
 	private volatile ProviderConfig importedProviderConfig = null;
 
@@ -93,15 +102,7 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 
 	@Override
 	public void configureProviderConfig(@NonNull ProviderConfig config) {
-		if (this.importedProviderConfig != null) {
-			throw new IllegalStateException("Provider runtime already configured");
-		}
-		if (config.getSchemaVersion() != ProviderConfig.SCHEMA_VERSION) {
-			throw new IllegalArgumentException("Unsupported provider config version");
-		}
-		if (config.getTargetAuthority().trim().isEmpty()) {
-			throw new IllegalArgumentException("Missing news config target authority");
-		}
+		validateProviderConfig(this.importedProviderConfig, config);
 		this.winnipegTransitConfig = WinnipegTransitConfig.fromProviderConfig(config);
 		this.importedProviderConfig = config;
 	}
@@ -128,7 +129,9 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 		return WinnipegTransitConfig.toProviderConfig(
 				getConfig(),
 				getAuthority(),
-				getNewsTargetAuthority(context),
+				context.getResources().getString(R.string.winnipeg_transit_for_poi_authority),
+				context.getResources().getString(R.string.winnipeg_transit_status_for_poi_authority),
+				context.getResources().getString(R.string.winnipeg_transit_news_target_for_poi_authority),
 				getAPI_KEY(context)
 		);
 	}
@@ -223,8 +226,9 @@ public class WinnipegTransitProvider extends MTContentProvider implements Status
 	@NonNull
 	private String getNewsTargetAuthority(@NonNull Context context) {
 		final ProviderConfig imported = this.importedProviderConfig;
-		if (imported != null) {
-			return imported.getTargetAuthority();
+		final String importedNewsTargetAuthority = imported == null ? null : imported.targetAuthorityFor(ProviderConfig.CAPABILITY_NEWS);
+		if (importedNewsTargetAuthority != null) {
+			return importedNewsTargetAuthority;
 		}
 		if (newsTargetAuthority == null) {
 			newsTargetAuthority = context.getResources().getString(R.string.winnipeg_transit_news_target_for_poi_authority);

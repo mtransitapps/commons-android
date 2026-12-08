@@ -28,13 +28,15 @@ object RssNewProviderUtils : MTLogK.Loggable {
 
     private var targetAuthority: String? = null
 
-    private fun getTargetAuthority(context: Context) = targetAuthority
-        ?: context.resources.getString(R.string.rss_target_for_poi_authority)
-            .also { targetAuthority = it }
+    private fun getTargetAuthority(context: Context) =
+        targetAuthority ?: context.resources.getString(R.string.rss_target_for_poi_authority).also { targetAuthority = it }
 
     @JvmStatic
     fun getDefaultTargetAuthority(context: Context, importedProviderConfig: ProviderConfig? = null) =
-        (importedProviderConfig?.targetAuthority ?: getTargetAuthority(context)).takeIf { it.isNotBlank() }
+        (
+            importedProviderConfig?.targetAuthorityFor(ProviderConfig.CAPABILITY_NEWS)
+                ?: getTargetAuthority(context)
+            ).takeIf { it.isNotBlank() }
             ?: AgencyUtils.getAgencyAuthority(context)
             ?: "".takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
 

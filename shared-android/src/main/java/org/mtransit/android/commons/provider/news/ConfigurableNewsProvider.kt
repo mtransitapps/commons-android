@@ -30,9 +30,9 @@ abstract class ConfigurableNewsProvider : NewsProvider() {
     override val newsProjectionMap: ArrayMap<String, String> get() = getNewNewsProjectionMap(authority)
 
     final override fun configureProviderConfig(config: ProviderConfig) {
-        check(importedProviderConfig == null) { "Provider runtime already configured" }
-        require(config.schemaVersion == ProviderConfig.SCHEMA_VERSION) { "Unsupported provider config version" }
-        require(config.targetAuthority.isNotBlank()) { "Missing news config target authority" }
+        ProviderConfig.validateProviderConfig(this.importedProviderConfig, config, this.type)
+        require(config.capabilities.contains(ProviderConfig.CAPABILITY_NEWS)) { "Missing news config capability" }
+        requireNotNull(config.targetAuthorityFor(ProviderConfig.CAPABILITY_NEWS)) { "Missing news config target authority" }
         configureNewsConfig(config)
         importedProviderConfig = config
     }

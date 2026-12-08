@@ -14,13 +14,15 @@ class ProviderConfig private constructor(
     @SerialName("version")
     val schemaVersion: Int,
     @SerialName("type")
-    val type: String,
+    @ProviderType val type: String,
     @SerialName("capabilities")
     val capabilities: Set<@ProviderCapability String>,
     @SerialName("authority")
     val authority: String,
     @SerialName("target_authority")
     val targetAuthority: String,
+    @SerialName("capability_targets")
+    val capabilityTargets: Map<@ProviderCapability String, String> = emptyMap(), // only to override capability targets defaults
     @SerialName("params")
     val params: JsonObject,
     @SerialName("secrets")
@@ -43,6 +45,7 @@ class ProviderConfig private constructor(
         const val TYPE_WINNIPEG_TRANSIT = "winnipeg_transit" // status & news
 
         @Target(
+            AnnotationTarget.PROPERTY,
             AnnotationTarget.TYPE,
             AnnotationTarget.VALUE_PARAMETER,
         )
@@ -90,19 +93,31 @@ class ProviderConfig private constructor(
             authority: String,
             targetAuthority: String,
             params: JsonObject,
+            capabilityTargets: Map<@ProviderCapability String, String> = emptyMap(), // only to override capability targets defaults
             secrets: Map<String, String> = emptyMap(),
             encoder: (clear: String) -> String? = SecureStringUtils::enc,
-        ): ProviderConfig = ProviderConfig(
+        ) = ProviderConfig(
             schemaVersion = SCHEMA_VERSION,
             type = type,
             capabilities = capabilities,
             authority = authority,
             targetAuthority = targetAuthority,
             params = params,
+            capabilityTargets = capabilityTargets.filter { (capability, target) ->
+                capabilities.contains(capability) && target != targetAuthority // only keep overrides
+            },
             encSecrets = secrets.filterValues { it.isNotBlank() }.mapValues {
+                @Suppress("RedundantRequireNotNullCall")
                 requireNotNull(encoder(it.value)) { "Cannot encode provider config secret" }
             },
         )
+
+        fun validateProviderConfig(imported: ProviderConfig?, config: ProviderConfig, @ProviderType type: String) {
+            require(imported == null) { "Provider runtime already configured" }
+            require(config.schemaVersion == SCHEMA_VERSION) { "Unsupported provider config version" }
+            require(config.type == type) { "Unsupported provider config type" }
+            require(config.capabilities.isNotEmpty()) { "Missing provider config capabilities" }
+        }
 
         private val AUTHORITY_PREFIX = "^(org\\.mtransit\\.android\\.)".toRegex()
 
@@ -154,9 +169,14 @@ class ProviderConfig private constructor(
         require(authority.isNotBlank()) { "Missing provider config authority" }
         require(type.isNotBlank()) { "Missing provider config type" }
         require(encSecrets.values.none { it.isBlank() }) { "Empty encoded provider config secret" }
+        require(capabilities.isNotEmpty()) { "Missing provider config capabilities" }
+        require(capabilityTargets.values.none { it.isBlank() }) { "Empty provider config capability target" }
     }
 
     fun toJson() = sharedJson.encodeToString(this)
+
+    fun targetAuthorityFor(@ProviderCapability capability: String) = capabilityTargets[capability]
+        ?: targetAuthority.takeIf { capabilities.contains(capability) }
 
     fun toCursor(): MatrixCursor = MatrixCursor(arrayOf(ProviderConfigContract.COLUMN_JSON), 1).apply {
         addRow(arrayOf(toJson()))

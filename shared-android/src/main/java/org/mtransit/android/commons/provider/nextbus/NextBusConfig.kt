@@ -47,6 +47,32 @@ data class NextBusConfig(
     val messagesTextBoldWords: String = "",
     @SerialName("messages_text_secondary_bold_words")
     val messagesTextSecondaryBoldWords: String = "",
+    @SerialName("schedule_head_sign_clean_street_types")
+    val scheduleHeadSignCleanStreetTypes: Boolean = false,
+    @SerialName("schedule_head_sign_clean_street_types_fr_ca")
+    val scheduleHeadSignCleanStreetTypesFrCa: Boolean = false,
+    @SerialName("schedule_head_sign_clean_regex")
+    val scheduleHeadSignCleanRegex: List<String> = emptyList(),
+    @SerialName("schedule_head_sign_clean_replacement")
+    val scheduleHeadSignCleanReplacement: List<String> = emptyList(),
+    @SerialName("schedule_head_sign_use_direction_title")
+    val scheduleHeadSignUseDirectionTitle: Int = -1,
+    @SerialName("schedule_head_sign_direction_title_regex")
+    val scheduleHeadSignDirectionTitleRegex: List<String> = emptyList(),
+    @SerialName("schedule_head_sign_direction_title_replacement")
+    val scheduleHeadSignDirectionTitleReplacement: List<String> = emptyList(),
+    @SerialName("schedule_head_sign_use_predictions_dir_title_because_no_predictions")
+    val scheduleHeadSignUsePredictionsDirTitleBecauseNoPredictions: Int = -1,
+    @SerialName("schedule_head_sign_predictions_dir_title_because_no_predictions_regex")
+    val scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex: List<String> = emptyList(),
+    @SerialName("schedule_head_sign_predictions_dir_title_because_no_predictions_replacement")
+    val scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsReplacement: List<String> = emptyList(),
+    @SerialName("schedule_head_sign_use_predictions_route_title")
+    val scheduleHeadSignUsePredictionsRouteTitle: Int = -1,
+    @SerialName("schedule_head_sign_predictions_route_title_regex")
+    val scheduleHeadSignPredictionsRouteTitleRegex: List<String> = emptyList(),
+    @SerialName("schedule_head_sign_predictions_route_title_replacement")
+    val scheduleHeadSignPredictionsRouteTitleReplacement: List<String> = emptyList(),
 ) {
 
     companion object {
@@ -71,6 +97,23 @@ data class NextBusConfig(
             messagesTextSecondaryLanguageCode = resources.getString(R.string.next_bus_messages_text_secondary_language_code),
             messagesTextBoldWords = resources.getString(R.string.next_bus_messages_text_bold_words),
             messagesTextSecondaryBoldWords = resources.getString(R.string.next_bus_messages_text_secondary_bold_words),
+            scheduleHeadSignCleanStreetTypes = resources.getBoolean(R.bool.next_bus_schedule_head_sign_clean_street_types),
+            scheduleHeadSignCleanStreetTypesFrCa = resources.getBoolean(R.bool.next_bus_schedule_head_sign_clean_street_types_fr_ca),
+            scheduleHeadSignCleanRegex = resources.getStringArray(R.array.next_bus_schedule_head_sign_clean_regex).toList(),
+            scheduleHeadSignCleanReplacement = resources.getStringArray(R.array.next_bus_schedule_head_sign_clean_replacement).toList(),
+            scheduleHeadSignUseDirectionTitle = resources.getInteger(R.integer.next_bus_schedule_head_sign_use_direction_title),
+            scheduleHeadSignDirectionTitleRegex = resources.getStringArray(R.array.next_bus_schedule_head_sign_direction_title_regex).toList(),
+            scheduleHeadSignDirectionTitleReplacement = resources.getStringArray(R.array.next_bus_schedule_head_sign_direction_title_replacement).toList(),
+            scheduleHeadSignUsePredictionsDirTitleBecauseNoPredictions =
+            resources.getInteger(R.integer.next_bus_schedule_head_sign_use_predictions_dir_title_because_no_predictions),
+            scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex =
+            resources.getStringArray(R.array.next_bus_schedule_head_sign_predictions_dir_title_because_no_predictions_regex).toList(),
+            scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsReplacement =
+            resources.getStringArray(R.array.next_bus_schedule_head_sign_predictions_dir_title_because_no_predictions_replacement).toList(),
+            scheduleHeadSignUsePredictionsRouteTitle = resources.getInteger(R.integer.next_bus_schedule_head_sign_use_predictions_route_title),
+            scheduleHeadSignPredictionsRouteTitleRegex = resources.getStringArray(R.array.next_bus_schedule_head_sign_predictions_route_title_regex).toList(),
+            scheduleHeadSignPredictionsRouteTitleReplacement =
+            resources.getStringArray(R.array.next_bus_schedule_head_sign_predictions_route_title_replacement).toList(),
         )
 
         /**
@@ -91,13 +134,23 @@ data class NextBusConfig(
         ) = ProviderConfig.create(
             type = ProviderConfig.TYPE_NEXT_BUS,
             capabilities = setOf(
-                ProviderConfig.CAPABILITY_VEHICLE_LOCATION,
+                ProviderConfig.CAPABILITY_STATUS,
                 ProviderConfig.CAPABILITY_SERVICE_UPDATE,
+                ProviderConfig.CAPABILITY_VEHICLE_LOCATION,
             ),
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,
         )
+
+        @JvmStatic
+        fun validateProviderConfig(imported: ProviderConfig?, config: ProviderConfig) {
+            ProviderConfig.validateProviderConfig(imported, config, ProviderConfig.TYPE_NEXT_BUS)
+            require(config.targetAuthority.trim().isNotEmpty()) { "Missing provider config target authority" }
+            require(config.capabilities.contains(ProviderConfig.CAPABILITY_STATUS)) { "Missing NextBus status config target authority" }
+            require(config.capabilities.contains(ProviderConfig.CAPABILITY_SERVICE_UPDATE)) { "Missing NextBus service update config target authority" }
+            require(config.capabilities.contains(ProviderConfig.CAPABILITY_VEHICLE_LOCATION)) { "Missing NextBus vehicle location config target authority" }
+        }
 
         @JvmStatic
         fun ProviderConfig.fromProviderConfig(): NextBusConfig {

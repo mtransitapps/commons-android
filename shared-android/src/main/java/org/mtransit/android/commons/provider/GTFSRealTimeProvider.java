@@ -1,6 +1,7 @@
 package org.mtransit.android.commons.provider;
 
 import static org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderExtKt.makeRequest;
+import static org.mtransit.android.commons.provider.gtfs.GtfsRealTimeConfig.validateProviderConfig;
 import static org.mtransit.android.commons.provider.serviceupdate.GTFSRealTimeServiceAlertsProvider.getSERVICE_ALERTS_MAX_AGE_MS;
 
 import android.annotation.SuppressLint;
@@ -45,6 +46,7 @@ import org.mtransit.android.commons.provider.common.ConfigurableProvider;
 import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
 import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType;
 import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.gtfs.GTFSRealTimeDbHelper;
 import org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderExtKt;
@@ -139,6 +141,12 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 		return URI_MATCHER;
 	}
 
+	@ProviderType
+	@Override
+	public @NonNull String getType() {
+		return ProviderConfig.TYPE_GTFS_REAL_TIME;
+	}
+
 	@Nullable
 	private volatile ProviderConfig importedProviderConfig = null;
 
@@ -147,15 +155,7 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 
 	@Override
 	public void configureProviderConfig(@NonNull ProviderConfig config) {
-		if (this.importedProviderConfig != null) {
-			throw new IllegalStateException("Provider runtime already configured");
-		}
-		if (config.getSchemaVersion() != ProviderConfig.SCHEMA_VERSION) {
-			throw new IllegalArgumentException("Unsupported provider config version");
-		}
-		if (config.getTargetAuthority().trim().isEmpty()) {
-			throw new IllegalArgumentException("Missing GTFS Real-Time config target authority");
-		}
+		validateProviderConfig(this.importedProviderConfig, config);
 		this.config = GtfsRealTimeConfig.fromProviderConfig(config);
 		this.importedProviderConfig = config;
 	}

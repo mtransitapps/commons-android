@@ -24,6 +24,7 @@ import org.mtransit.android.commons.UriUtils
 import org.mtransit.android.commons.data.News
 import org.mtransit.android.commons.provider.agency.AgencyUtils
 import org.mtransit.android.commons.provider.common.ProviderConfig
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType
 import org.mtransit.android.commons.provider.common.sharedJson
 import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider
 import org.mtransit.android.commons.provider.news.NewsProviderContract
@@ -166,11 +167,13 @@ class TwitterNewsProvider : ConfigurableNewsProvider() {
 
     override fun getLogTag() = LOG_TAG
 
+    @ProviderType
+    override val type = ProviderConfig.TYPE_TWITTER
+
     @Volatile
     private var twitterNewsConfig: TwitterNewsConfig? = null
 
     override fun configureNewsConfig(config: ProviderConfig) {
-        require(config.type == ProviderConfig.TYPE_TWITTER) { "Unsupported Twitter config type" }
         twitterNewsConfig = sharedJson.decodeFromJsonElement<TwitterNewsConfig>(config.params)
     }
 
@@ -188,27 +191,28 @@ class TwitterNewsProvider : ConfigurableNewsProvider() {
 
     private var targetAuthority: String? = null
 
-    private fun getTargetAuthority(context: Context) = targetAuthority
-        ?: context.resources.getString(R.string.twitter_target_for_poi_authority)
-            .also { targetAuthority = it }
+    private fun getTargetAuthority(context: Context) =
+        targetAuthority ?: context.resources.getString(R.string.twitter_target_for_poi_authority).also { targetAuthority = it }
 
     fun getDefaultTargetAuthority(context: Context, importedProviderConfig: ProviderConfig? = null) =
-        (importedProviderConfig?.targetAuthority ?: getTargetAuthority(context)).takeIf { it.isNotBlank() }
+        (
+            importedProviderConfig?.targetAuthorityFor(ProviderConfig.CAPABILITY_NEWS)
+                ?: getTargetAuthority(context)
+            ).takeIf { it.isNotBlank() }
             ?: AgencyUtils.getAgencyAuthority(context)
             ?: "".takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
 
     override fun getProviderConfig(): ProviderConfig {
         importedProviderConfig?.let { return it }
         val config = getConfig()
-        val target = getDefaultTargetAuthority(requireContextCompat(), importedProviderConfig = null)
-        if (target == null) {
-            MTLogK.w(LOG_TAG, "Missing target authority for Twitter news provider!")
-        }
+        val targetAuthority = getDefaultTargetAuthority(requireContextCompat())
+            ?: error("Missing target authority for Twitter news provider!")
+        val context = requireContextCompat()
         return ProviderConfig.create(
             type = ProviderConfig.TYPE_TWITTER,
             capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
-            authority = _authority,
-            targetAuthority = target.orEmpty(),
+            authority = context.getString(R.string.twitter_authority),
+            targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(config).jsonObject,
             secrets = mapOf(KeysIds.TWITTER_BEARER_TOKEN to _bearerToken),
         )

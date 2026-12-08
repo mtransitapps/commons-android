@@ -79,14 +79,10 @@ data class RssNewsConfig(
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,
-            secrets = emptyMap(),
         )
 
         @JvmStatic
-        fun ProviderConfig.fromProviderConfig(): RssNewsConfig {
-            require(type == ProviderConfig.TYPE_RSS) { "Unsupported RSS config type" }
-            return sharedJson.decodeFromJsonElement(params)
-        }
+        fun ProviderConfig.fromProviderConfig() = sharedJson.decodeFromJsonElement<RssNewsConfig>(params)
 
         private const val ENCODING_DEFAULT = "UTF-8"
 

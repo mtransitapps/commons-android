@@ -15,8 +15,6 @@ import java.util.Locale
 
 @Serializable
 data class WinnipegTransitConfig(
-    @SerialName("status_target_authority")
-    val statusTargetAuthority: String,
     @SerialName("news_author_name")
     val newsAuthorName: String,
     @SerialName("news_color")
@@ -41,7 +39,6 @@ data class WinnipegTransitConfig(
 
         @JvmStatic
         fun Context.fromResources() = WinnipegTransitConfig(
-            statusTargetAuthority = resources.getString(R.string.winnipeg_transit_status_for_poi_authority),
             newsAuthorName = resources.getString(R.string.winnipeg_transit_news_author_name),
             newsColor = resources.getString(R.string.winnipeg_transit_news_color),
             newsDefaultSeverity = resources.getInteger(R.integer.news_provider_severity_info_agency),
@@ -52,14 +49,35 @@ data class WinnipegTransitConfig(
          * @param targetAuthority news target authority (status target is in params)
          */
         @JvmStatic
-        fun WinnipegTransitConfig.toProviderConfig(authority: String, targetAuthority: String, apiKey: String) = ProviderConfig.create(
+        fun WinnipegTransitConfig.toProviderConfig(
+            authority: String,
+            targetAuthority: String,
+            statusTargetAuthority: String = targetAuthority,
+            newsTargetAuthority: String = targetAuthority,
+            apiKey: String
+        ) = ProviderConfig.create(
             type = ProviderConfig.TYPE_WINNIPEG_TRANSIT,
-            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
+            capabilities = setOf(
+                ProviderConfig.CAPABILITY_STATUS,
+                ProviderConfig.CAPABILITY_NEWS,
+            ),
             authority = authority,
             targetAuthority = targetAuthority,
             params = sharedJson.encodeToJsonElement(this).jsonObject,
             secrets = mapOf(KeysIds.CA_WINNIPEG_TRANSIT_API_KEY to apiKey),
+            capabilityTargets = mapOf(
+                ProviderConfig.CAPABILITY_STATUS to statusTargetAuthority,
+                ProviderConfig.CAPABILITY_NEWS to newsTargetAuthority,
+            ),
         )
+
+        @JvmStatic
+        fun validateProviderConfig(imported: ProviderConfig?, config: ProviderConfig) {
+            ProviderConfig.validateProviderConfig(imported, config, ProviderConfig.TYPE_WINNIPEG_TRANSIT)
+            require(config.targetAuthority.trim().isNotEmpty()) { "Missing provider config target authority" }
+            require(config.capabilities.contains(ProviderConfig.CAPABILITY_STATUS)) { "Missing Winnipeg Transit status config target authority" }
+            require(config.capabilities.contains(ProviderConfig.CAPABILITY_NEWS)) { "Missing Winnipeg Transit news config target authority" }
+        }
 
         @JvmStatic
         fun ProviderConfig.fromProviderConfig(): WinnipegTransitConfig {

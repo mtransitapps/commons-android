@@ -1,5 +1,7 @@
 package org.mtransit.android.commons.provider;
 
+import static org.mtransit.android.commons.provider.rtcquebec.RtcQuebecConfig.validateProviderConfig;
+
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.content.Context;
@@ -42,6 +44,7 @@ import org.mtransit.android.commons.provider.common.ConfigurableProvider;
 import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
 import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType;
 import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.news.NewsTextFormatter;
 import org.mtransit.android.commons.provider.rtcquebec.RtcQuebecConfig;
@@ -113,7 +116,14 @@ public class RTCQuebecProvider extends MTContentProvider implements
 	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority) {
 		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		ServiceUpdateProvider.append(URI_MATCHER, authority);
+		StatusProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
+	}
+
+	@ProviderType
+	@Override
+	public @NonNull String getType() {
+		return ProviderConfig.TYPE_RTC_QUEBEC;
 	}
 
 	@Nullable
@@ -124,15 +134,7 @@ public class RTCQuebecProvider extends MTContentProvider implements
 
 	@Override
 	public void configureProviderConfig(@NonNull ProviderConfig config) {
-		if (this.importedProviderConfig != null) {
-			throw new IllegalStateException("Provider runtime already configured");
-		}
-		if (config.getSchemaVersion() != ProviderConfig.SCHEMA_VERSION) {
-			throw new IllegalArgumentException("Unsupported provider config version");
-		}
-		if (config.getTargetAuthority().trim().isEmpty()) {
-			throw new IllegalArgumentException("Missing RTC Québec config target authority");
-		}
+		validateProviderConfig(this.importedProviderConfig, config);
 		this.config = RtcQuebecConfig.fromProviderConfig(config);
 		this.importedProviderConfig = config;
 	}
@@ -141,7 +143,7 @@ public class RTCQuebecProvider extends MTContentProvider implements
 	public RtcQuebecConfig getConfig() {
 		RtcQuebecConfig config = this.config;
 		if (config == null) {
-			config = RtcQuebecConfig.fromResources();
+			config = RtcQuebecConfig.fromResources(requireContextCompat());
 			this.config = config;
 		}
 		return config;
@@ -163,7 +165,9 @@ public class RTCQuebecProvider extends MTContentProvider implements
 		return RtcQuebecConfig.toProviderConfig(
 				getConfig(),
 				getAuthority(),
-				getSERVICE_UPDATE_TARGET_AUTHORITY(context)
+				context.getResources().getString(R.string.rtc_quebec_for_poi_authority),
+				context.getResources().getString(R.string.rtc_quebec_status_for_poi_authority),
+				context.getResources().getString(R.string.rtc_quebec_service_update_for_poi_authority)
 		);
 	}
 
@@ -239,8 +243,9 @@ public class RTCQuebecProvider extends MTContentProvider implements
 	@NonNull
 	private String getSERVICE_UPDATE_TARGET_AUTHORITY(@NonNull Context context) {
 		final ProviderConfig imported = this.importedProviderConfig;
-		if (imported != null) {
-			return imported.getTargetAuthority();
+		final String importedServiceUpdateTargetAuthority = imported == null ? null : imported.targetAuthorityFor(ProviderConfig.CAPABILITY_SERVICE_UPDATE);
+		if (importedServiceUpdateTargetAuthority != null) {
+			return importedServiceUpdateTargetAuthority;
 		}
 		if (serviceUpdateTargetAuthority == null) {
 			serviceUpdateTargetAuthority = context.getResources().getString(R.string.rtc_quebec_service_update_for_poi_authority);
@@ -713,11 +718,6 @@ public class RTCQuebecProvider extends MTContentProvider implements
 		return okHttpClient;
 	}
 
-	// TODO?
-	// - https://www-api.rtcquebec.ca/api/notices #JSON #2019 #notUpdated
-	// - https://www.rtcquebec.ca/cache/router-routes
-	private static final String ENCODING = FileUtils.ISO_8859_1;
-
 	private static final String PRIVATE_FILE_NAME = "rtcquebec.xml";
 
 	@NonNull
@@ -749,7 +749,7 @@ public class RTCQuebecProvider extends MTContentProvider implements
 					);
 					xr.setContentHandler(handler);
 					final String privateFileName = getPrivateFileName();
-					FileUtils.copyToPrivateFile(context, privateFileName, response.body().byteStream(), ENCODING);
+					FileUtils.copyToPrivateFile(context, privateFileName, response.body().byteStream(), FileUtils.ISO_8859_1);
 					xr.parse(new InputSource(context.openFileInput(privateFileName)));
 					return handler.getServiceUpdates();
 				default:
@@ -801,23 +801,15 @@ public class RTCQuebecProvider extends MTContentProvider implements
 		DATE_FORMATTER = dateFormatter;
 	}
 
-	// https://wssiteweb.rtcquebec.ca/api/v2/horaire/BorneVirtuelle_ArretParcours/?noParcours=1&noArret=1006&codeDirection=0&date=20200319
-	private static final String REAL_TIME_URL_PART_1_BEFORE_ROUTE_NUMBER = "https://wssiteweb.rtcquebec.ca/api/v2/horaire/BorneVirtuelle_ArretParcours/?noParcours="; // rsn
-	private static final String REAL_TIME_URL_PART_2_BEFORE_STOP_NUMBER = "&noArret="; // code
-	private static final String REAL_TIME_URL_PART_3_BEFORE_DIRECTION_CODE = "&codeDirection="; // 0 or 1
-	private static final String REAL_TIME_URL_PART_4_BEFORE_DATE = "&date="; // yyyyMMdd
-
 	@NonNull
-	private static String getRealTimeStatusUrlString(@NonNull RouteDirectionStop rds) {
-		return REAL_TIME_URL_PART_1_BEFORE_ROUTE_NUMBER + //
-				rds.getRoute().getShortName() +
-				REAL_TIME_URL_PART_2_BEFORE_STOP_NUMBER + //
-				rds.getStop().getCode() + //
-				REAL_TIME_URL_PART_3_BEFORE_DIRECTION_CODE + //
-				RTCQuebecProviderCommons.getDirectionCode(rds.getDirection().getId()) + //
-				REAL_TIME_URL_PART_4_BEFORE_DATE + //
+	private String getRealTimeStatusUrlString(@NonNull RouteDirectionStop rds) {
+		return String.format(
+				getConfig().getStatusUrl(),
+				rds.getRoute().getShortName(),
+				rds.getStop().getCode(),
+				RTCQuebecProviderCommons.getDirectionCode(rds.getDirection().getId()),
 				DATE_FORMATTER.formatThreadSafe(TimeUtils.currentTimeMillis())
-				;
+		);
 	}
 
 	private static final String APPLICATION_JSON = "application/JSON";
@@ -827,7 +819,7 @@ public class RTCQuebecProvider extends MTContentProvider implements
 		try {
 			final String urlString = getRealTimeStatusUrlString(rds);
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			final String sourceLabel = SourceUtils.getSourceLabel(REAL_TIME_URL_PART_1_BEFORE_ROUTE_NUMBER);
+			final String sourceLabel = SourceUtils.getSourceLabel(getConfig().getStatusUrl());
 			final Request urlRequest = new Request.Builder()
 					.url(urlString)
 					.addHeader(ACCEPT, APPLICATION_JSON)
