@@ -199,8 +199,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 				getAGENCY_URL_TOKEN(context),
 				getAGENCY_URL_SECRET(context),
 				getAGENCY_URL_HEADER_VALUES(context),
-				getAGENCY_VEHICLE_POSITIONS_URL_CACHED(context),
-				getAGENCY_SERVICE_ALERTS_URL_CACHED(context)
+				getAGENCY_TRIP_UPDATES_URL_CACHED(context),
+				getAGENCY_SERVICE_ALERTS_URL_CACHED(context),
+				getAGENCY_VEHICLE_POSITIONS_URL_CACHED(context)
 		);
 	}
 
@@ -369,22 +370,8 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	public String getAgencyTripUpdatesUrlString(@NonNull Context context, @NonNull String token) {
-		return formatUrl(getAGENCY_TRIP_UPDATES_URL(context), token);
-	}
-
-	@Nullable
-	private String agencyTripUpdatesUrl = null;
-
-	/**
-	 * Override if multiple {@link GTFSRealTimeProvider} implementations in same app.
-	 */
-	@NonNull
-	private String getAGENCY_TRIP_UPDATES_URL(@NonNull Context context) {
-		if (agencyTripUpdatesUrl == null) {
-			agencyTripUpdatesUrl = context.getResources().getString(R.string.gtfs_real_time_agency_trip_updates_url);
-		}
-		return agencyTripUpdatesUrl;
+	public String getAgencyTripUpdatesUrlString(@NonNull String token) {
+		return formatUrl(getConfig().getTripUpdatesUrl(), token);
 	}
 
 	@Nullable
@@ -396,7 +383,9 @@ public class GTFSRealTimeProvider extends MTContentProvider implements
 	@NonNull
 	public String getAGENCY_TRIP_UPDATES_URL_CACHED(@NonNull Context context) {
 		if (agencyTripUpdatesUrlCached == null) {
-			agencyTripUpdatesUrlCached = context.getResources().getString(R.string.gtfs_real_time_agency_trip_updates_url_cached);
+			final ProviderConfig imported = this.importedProviderConfig;
+			agencyTripUpdatesUrlCached = imported != null ? GtfsRealTimeConfig.getTripUpdatesUrlCached(imported)
+					: context.getResources().getString(R.string.gtfs_real_time_agency_trip_updates_url_cached);
 		}
 		return agencyTripUpdatesUrlCached;
 	}

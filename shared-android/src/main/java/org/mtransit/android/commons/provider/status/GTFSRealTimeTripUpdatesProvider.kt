@@ -139,7 +139,7 @@ object GTFSRealTimeTripUpdatesProvider : MTLogK.Loggable {
             } ?: lastUpdateInMs
         val gTripUpdates = gTripUpdates ?: return null
         val sourceLabel = SourceUtils.getSourceLabel( // always use source from official API
-            getAgencyTripUpdatesUrlString(context, "T")
+            getAgencyTripUpdatesUrlString("T")
         )
         try {
             val (targetRoute, targetDirection) = filter.routeDirectionStop.let { it.route to it.direction }
@@ -635,7 +635,7 @@ object GTFSRealTimeTripUpdatesProvider : MTLogK.Loggable {
                 loggable = this@GTFSRealTimeTripUpdatesProvider,
                 context = context,
                 urlCachedString = getAGENCY_TRIP_UPDATES_URL_CACHED(context),
-                getUrlString = { token -> getAgencyTripUpdatesUrlString(context, token) }
+                getUrlString = { token -> getAgencyTripUpdatesUrlString(token) }
             ) ?: return false
             getOkHttpClient(context).newCall(urlRequest).execute().use { response ->
                 storage.saveTripUpdateLastUpdateCode(response.code)
