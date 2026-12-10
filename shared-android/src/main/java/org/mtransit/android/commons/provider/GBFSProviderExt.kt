@@ -111,12 +111,15 @@ private fun JsonObject.toJNumBikesAvailableTypes() = GBFSProvider.JStationStatus
 
 private const val JSON_VEHICLE_TYPE_ID = "vehicle_type_id"
 private const val JSON_COUNT = "count"
-private fun JsonArray.toJVehicleTypesAvailable() = this.mapNotNull {
-    GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable(
-        it.jsonObjectOrNull?.get(JSON_VEHICLE_TYPE_ID)?.jsonPrimitiveOrNull?.contentOrNull,
-        it.jsonObjectOrNull?.get(JSON_COUNT)?.jsonPrimitiveOrNull?.intOrNull
-    )
+private fun JsonArray.toJVehicleTypesAvailable() = mapNotNull {
+    it.jsonObjectOrNull?.toJVehicleTypeAvailable()
 }
+
+private fun JsonObject.toJVehicleTypeAvailable() =
+    GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable(
+        get(JSON_VEHICLE_TYPE_ID)?.jsonPrimitiveOrNull?.contentOrNull,
+        get(JSON_COUNT)?.jsonPrimitiveOrNull?.intOrNull
+    )
 
 // endregion
 
@@ -158,9 +161,9 @@ private val EBIKE_TYPES = setOf(
 )
 
 fun GBFSProvider.JStationStatus.JData.JStation.getEBikesCount() =
-    vehicleTypesAvailable.getVehiculeTypeEBikesCount()
+    vehicleTypesAvailable.getVehicleTypeEBikesCount()
         ?: this.numEBikesAvailable // legacy, unofficial custom extension
         ?: this.numBikesAvailableTypes?.eBikes // legacy, unofficial custom extension
 
-fun List<GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable>?.getVehiculeTypeEBikesCount() =
+fun List<GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable>?.getVehicleTypeEBikesCount() =
     this?.firstOrNull { it.vehicleTypeId in EBIKE_TYPES }?.count

@@ -698,6 +698,7 @@ public class GBFSProvider extends BikeStationProvider {
 				public static class JVehicleTypesAvailable {
 					@Nullable
 					private final String vehicleTypeId;
+					@Nullable
 					private final Integer count;
 
 					protected JVehicleTypesAvailable(@Nullable String vehicleTypeId, @Nullable Integer count) {
