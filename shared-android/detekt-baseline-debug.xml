@@ -245,22 +245,24 @@
     <ID>TooGenericExceptionThrown:PreferencesExt.kt:throw RuntimeException("Not support type: ${T::class} for SharedPreferences.liveData")</ID>
     <ID>TooManyFunctions:AppUpdateUtils.kt:AppUpdateUtils : Loggable</ID>
     <ID>TooManyFunctions:CursorExt.kt:org.mtransit.android.commons.CursorExt.kt</ID>
+    <ID>TooManyFunctions:DefaultPOIExt.kt:org.mtransit.android.commons.data.DefaultPOIExt.kt</ID>
     <ID>TooManyFunctions:GBFSProviderExt.kt:org.mtransit.android.commons.provider.GBFSProviderExt.kt</ID>
     <ID>TooManyFunctions:GBFSStorage.kt:GBFSStorage</ID>
     <ID>TooManyFunctions:GTFSRealTimeProviderExt.kt:org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderExt.kt</ID>
     <ID>TooManyFunctions:GTFSRealTimeTripUpdatesProvider.kt:GTFSRealTimeTripUpdatesProvider : Loggable</ID>
     <ID>TooManyFunctions:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider : Loggable</ID>
+    <ID>TooManyFunctions:GtfsRealTimeConfig.kt:GtfsRealTimeConfig$Companion</ID>
     <ID>TooManyFunctions:GtfsRealTimeStorage.kt:GtfsRealTimeStorage</ID>
     <ID>TooManyFunctions:GtfsRealtimeExt.kt:GtfsRealtimeExt</ID>
-    <ID>TooManyFunctions:InstagramNewsProvider.kt:InstagramNewsProvider : NewsProvider</ID>
+    <ID>TooManyFunctions:InstagramNewsProvider.kt:InstagramNewsProvider : ConfigurableNewsProvider</ID>
     <ID>TooManyFunctions:NextBusVehicleLocationsProvider.kt:NextBusVehicleLocationsProvider</ID>
     <ID>TooManyFunctions:POIProviderContract.kt:POIProviderContract.Filter$Companion</ID>
     <ID>TooManyFunctions:PackageManagerExt.kt:org.mtransit.android.commons.PackageManagerExt.kt</ID>
     <ID>TooManyFunctions:RssNewProviderUtils.kt:RssNewProviderUtils : Loggable</ID>
     <ID>TooManyFunctions:ScheduleExt.kt:org.mtransit.android.commons.data.ScheduleExt.kt</ID>
     <ID>TooManyFunctions:StmInfoServiceUpdateProvider.kt:StmInfoServiceUpdateProvider : Loggable</ID>
-    <ID>TooManyFunctions:TwitterNewsProvider.kt:TwitterNewsProvider : NewsProvider</ID>
-    <ID>TooManyFunctions:YouTubeNewsProvider.kt:YouTubeNewsProvider : NewsProvider</ID>
+    <ID>TooManyFunctions:TwitterNewsProvider.kt:TwitterNewsProvider : ConfigurableNewsProvider</ID>
+    <ID>TooManyFunctions:YouTubeNewsProvider.kt:YouTubeNewsProvider : ConfigurableNewsProvider</ID>
     <ID>UnusedPrivateProperty:StatusProviderExt.kt:private val StatusProviderContract.dbTableName: String get() = this.statusDbTableName</ID>
     <ID>UseOrEmpty:GTFSRealTimeVehiclePositionsProvider.kt:GTFSRealTimeVehiclePositionsProvider$gFeedMessage.takeIf { !outdated }?.entityList?.toVehicles() ?: emptyList()</ID>
     <ID>UseOrEmpty:TwitterNewsProvider.kt:TwitterNewsProvider$author?.profileImageUrl ?: ""</ID>

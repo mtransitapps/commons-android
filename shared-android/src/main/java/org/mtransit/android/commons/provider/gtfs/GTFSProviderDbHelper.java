@@ -147,7 +147,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	/**
 	 * Override if multiple {@link GTFSProviderDbHelper} in same app.
 	 */
-	public static int getDbVersion(@NonNull Context context) {
+	public static int getGtfsRdsDbVersion(@NonNull Context context) {
 		if (dbVersion < 0) {
 			dbVersion = context.getResources().getInteger(R.integer.gtfs_rts_db_version); // do not change to avoid breaking compat w/ old modules
 		}
@@ -155,7 +155,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	}
 
 	public GTFSProviderDbHelper(@NonNull Context context) {
-		super(context, DB_NAME, null, getDbVersion(context));
+		super(context, DB_NAME, null, getGtfsRdsDbVersion(context));
 		this.context = context;
 	}
 

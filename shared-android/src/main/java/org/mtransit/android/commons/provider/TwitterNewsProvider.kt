@@ -2,13 +2,12 @@ package org.mtransit.android.commons.provider
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.UriMatcher
 import android.net.Uri
-import androidx.annotation.IntegerRes
-import androidx.annotation.StringRes
 import androidx.core.content.ContentProviderCompat
 import com.google.gson.GsonBuilder
-import org.mtransit.android.commons.ColorUtils
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import org.mtransit.android.commons.Constants
 import org.mtransit.android.commons.HtmlUtils
 import org.mtransit.android.commons.KeysIds
@@ -24,10 +23,15 @@ import org.mtransit.android.commons.TimeUtils
 import org.mtransit.android.commons.UriUtils
 import org.mtransit.android.commons.data.News
 import org.mtransit.android.commons.provider.agency.AgencyUtils
-import org.mtransit.android.commons.provider.news.NewsProvider
+import org.mtransit.android.commons.provider.common.ProviderConfig
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType
+import org.mtransit.android.commons.provider.common.sharedJson
+import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider
 import org.mtransit.android.commons.provider.news.NewsProviderContract
 import org.mtransit.android.commons.provider.news.NewsTextFormatter
 import org.mtransit.android.commons.provider.news.twitter.TwitterDateAdapter
+import org.mtransit.android.commons.provider.news.twitter.TwitterNewsConfig
+import org.mtransit.android.commons.provider.news.twitter.TwitterNewsConfig.Companion.fromResources
 import org.mtransit.android.commons.provider.news.twitter.TwitterNewsDbHelper
 import org.mtransit.android.commons.provider.news.twitter.TwitterStorage
 import org.mtransit.android.commons.provider.news.twitter.TwitterV2Api
@@ -43,7 +47,7 @@ import kotlin.time.Duration.Companion.minutes
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-class TwitterNewsProvider : NewsProvider() {
+class TwitterNewsProvider : ConfigurableNewsProvider() {
 
     companion object {
         private val LOG_TAG: String = TwitterNewsProvider::class.java.simpleName
@@ -135,14 +139,9 @@ class TwitterNewsProvider : NewsProvider() {
         }
     }
 
-    private val _uriMatcher: UriMatcher by lazy {
-        getNewUriMatcher(_authority)
-    }
-
     private val _authority: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.twitter_authority
-        )
+        importedProviderConfig?.authority
+            ?: ContentProviderCompat.requireContext(this).getString(R.string.twitter_authority)
     }
 
     private val _authorityUri: Uri by lazy {
@@ -159,66 +158,6 @@ class TwitterNewsProvider : NewsProvider() {
 
     private var providedBearerToken: String? = null
 
-    private val _color: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.twitter_color
-        )
-    }
-
-    private val _userNames: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.twitter_screen_names
-        ).toList()
-    }
-
-    private val _userNamesId: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.twitter_screen_names_id
-        ).toList()
-    }
-
-    private val _userNamesLang: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.twitter_screen_names_lang
-        ).toList()
-    }
-
-    private val _userNamesColors: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.twitter_screen_names_colors
-        ).toList()
-    }
-
-    private val _targetAuthority: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.twitter_target_for_poi_authority
-        )
-    }
-
-    private val _userNamesTarget: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.twitter_screen_names_target
-        ).toList()
-    }
-
-    private val _userNamesSeverity: List<Int> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getIntArray(
-            R.array.twitter_screen_names_severity
-        ).toList()
-    }
-
-    @get:IntegerRes
-    private val _userNamesSeverityDefaultResId: Int get() = R.integer.news_provider_severity_info_agency
-
-    private val _userNamesNoteworthy: List<Long> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.twitter_screen_names_noteworthy
-        ).toList().map { it.toLong() }
-    }
-
-    @get:StringRes
-    private val _userNamesNoteworthyDefaultResId: Int get() = R.string.news_provider_noteworthy_warning
-
     private val _languages: List<String> by lazy {
         listOf<String>(
             if (LocaleUtils.isFR()) Locale.FRENCH.language else Locale.ENGLISH.language,
@@ -228,47 +167,64 @@ class TwitterNewsProvider : NewsProvider() {
 
     override fun getLogTag() = LOG_TAG
 
-    override val URI_MATCHER: UriMatcher get() = _uriMatcher
+    @ProviderType
+    override val type = ProviderConfig.TYPE_TWITTER
 
-    private var _dbHelper: TwitterNewsDbHelper? = null
-    private var _currentDbVersion: Int = -1
+    @Volatile
+    private var twitterNewsConfig: TwitterNewsConfig? = null
 
-    private fun getDBHelper(context: Context): TwitterNewsDbHelper {
-        when (val currentDbHelper: TwitterNewsDbHelper? = _dbHelper) {
-            null -> { // initialize
-                val newDbHelper = getNewDbHelper(context)
-                _dbHelper = newDbHelper
-                _currentDbVersion = currentDbVersion
-                return newDbHelper
-            }
-
-            else -> {
-                return try {
-                    if (_currentDbVersion == currentDbVersion) {
-                        _dbHelper?.close()
-                        _dbHelper = null
-                        getDBHelper(context)
-                    } else {
-                        currentDbHelper
-                    }
-                } catch (e: Exception) { // fail if locked, will try again later
-                    MTLogK.w(this, "Can't check DB version!", e)
-                    currentDbHelper
-                }
-            }
-        }
+    override fun configureNewsConfig(config: ProviderConfig) {
+        twitterNewsConfig = sharedJson.decodeFromJsonElement<TwitterNewsConfig>(config.params)
     }
 
-    /**
-     * Override if multiple [TwitterNewsDbHelper] implementations in same app.
-     */
-    override fun getCurrentDbVersion() = _currentDbVersion
-
-    override fun getNewDbHelper(context: Context): TwitterNewsDbHelper {
-        return TwitterNewsDbHelper(context.applicationContext, getStorage(context))
+    private fun getConfig(): TwitterNewsConfig {
+        this.twitterNewsConfig?.let { return it }
+        val newConfig = requireContextCompat().fromResources()
+        this.twitterNewsConfig = newConfig
+        return newConfig
     }
 
-    fun getDBHelper() = getDBHelper(ContentProviderCompat.requireContext(this))
+    override fun closeConfiguredRuntime() {
+        super.closeConfiguredRuntime()
+        storage = null
+    }
+
+    private var targetAuthority: String? = null
+
+    private fun getTargetAuthority(context: Context) =
+        targetAuthority ?: context.resources.getString(R.string.twitter_target_for_poi_authority).also { targetAuthority = it }
+
+    fun getDefaultTargetAuthority(context: Context, importedProviderConfig: ProviderConfig? = null) =
+        (
+            importedProviderConfig?.targetAuthorityFor(ProviderConfig.CAPABILITY_NEWS)
+                ?: getTargetAuthority(context)
+            ).takeIf { it.isNotBlank() }
+            ?: AgencyUtils.getAgencyAuthority(context)
+            ?: "".takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
+
+    override fun getProviderConfig(): ProviderConfig {
+        importedProviderConfig?.let { return it }
+        val config = getConfig()
+        val targetAuthority = getDefaultTargetAuthority(requireContextCompat())
+            ?: error("Missing target authority for Twitter news provider!")
+        val context = requireContextCompat()
+        return ProviderConfig.create(
+            type = ProviderConfig.TYPE_TWITTER,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
+            authority = context.getString(R.string.twitter_authority),
+            targetAuthority = targetAuthority,
+            params = sharedJson.encodeToJsonElement(config).jsonObject,
+            secrets = mapOf(KeysIds.TWITTER_BEARER_TOKEN to _bearerToken),
+        )
+    }
+
+    override fun getCurrentDbVersion() = TwitterNewsDbHelper.getTwitterDbVersion(requireContextCompat())
+
+    override fun getNewDbHelper(context: Context) = TwitterNewsDbHelper(
+        context.applicationContext,
+        getStorage(context),
+        dbNamePrefix = importedProviderConfig?.authorityStoragePrefix,
+    )
 
     override fun getMinDurationBetweenNewsRefreshInMs(inFocusOrDefault: Boolean) =
         super.getMinDurationBetweenNewsRefreshInMs(inFocusOrDefault)
@@ -319,14 +275,18 @@ class TwitterNewsProvider : NewsProvider() {
     override fun getNewNews(newsFilter: NewsProviderContract.Filter): ArrayList<News>? {
         this.providedBearerToken = SecureStringUtils.dec(newsFilter.getProvidedEncryptKey(KeysIds.TWITTER_BEARER_TOKEN))
         this.providedCachedApiUrl = SecureStringUtils.dec(newsFilter.getProvidedEncryptKey(KeysIds.TWITTER_CACHED_API_URL))
-        updateAgencyNewsDataIfRequired(requireContextCompat(), newsFilter.isInFocusOrDefault)
-        return getCachedNews(newsFilter)
+        try {
+            updateAgencyNewsDataIfRequired(requireContextCompat(), newsFilter.isInFocusOrDefault)
+            return getCachedNews(newsFilter)
+        } finally {
+            this.providedBearerToken = null
+            this.providedCachedApiUrl = null
+        }
     }
 
     private fun updateAgencyNewsDataIfRequired(context: Context, inFocus: Boolean) {
         if (FORCE_REFRESH) {
-            getStorage(context).saveLastUpdateMs(0L) // force refresh
-            getStorage(context).saveLastUpdateLang(EMPTY) // force refresh
+            getStorage(context).saveLastUpdate(null, null) // force refresh
         }
         val lastUpdateInMs = getStorage(context).getLastUpdateMs(0L)
         val lastUpdateLang = getStorage(context).getLastUpdateLang(EMPTY)
@@ -380,22 +340,24 @@ class TwitterNewsProvider : NewsProvider() {
                 deleteAllAgencyNewsData()
             }
             cacheNews(newNews)
-            getStorage(context).saveLastUpdateMs(nowInMs) // sync
-            getStorage(context).saveLastUpdateLang(LocaleUtils.getDefaultLanguage()) // sync
+            getStorage(context).saveLastUpdate(nowInMs, LocaleUtils.getDefaultLanguage()) // sync
         } // else keep whatever we have until max validity reached
     }
 
     @Volatile
-    private var _storage: TwitterStorage? = null
+    private var storage: TwitterStorage? = null
 
-    private fun getStorage(context: Context) = _storage ?: synchronized(this) {
-        _storage ?: TwitterStorage(context.applicationContext).also { _storage = it }
+    private fun getStorage(context: Context) = storage ?: synchronized(this) {
+        storage ?: TwitterStorage(
+            context.applicationContext,
+            prefix = importedProviderConfig?.authorityStoragePrefix,
+        ).also { storage = it }
     }
 
-    private var _twitterApi: TwitterV2Api? = null
+    private var twitterApi: TwitterV2Api? = null
 
     private fun getTwitterApi(context: Context, baseHostUrl: String) =
-        _twitterApi ?: createTwitterApi(context, baseHostUrl).also { _twitterApi = it }
+        twitterApi ?: createTwitterApi(context, baseHostUrl).also { twitterApi = it }
 
     private fun loadAgencyNewsDataFromWWW(context: Context): ArrayList<News>? {
         // @Suppress("ConstantConditionIf")
@@ -412,13 +374,15 @@ class TwitterNewsProvider : NewsProvider() {
                 ?: return null
             getTwitterApi(context, BASE_HOST_URL)
         }
+        val config = getConfig()
         try {
             val newNews = ArrayList<News>()
             val maxValidityInMs = newsMaxValidityInMs
             val authority = _authority
-            for ((i, userName) in _userNames.withIndex()) {
+            for ((i, userName) in config.userNames.withIndex()) {
                 loadUserTimeline(
                     context,
+                    config,
                     twitterApi,
                     token,
                     newNews,
@@ -451,6 +415,7 @@ class TwitterNewsProvider : NewsProvider() {
 
     private fun loadUserTimeline(
         context: Context,
+        config: TwitterNewsConfig,
         twitterApi: TwitterV2Api,
         token: String,
         newNews: MutableList<News>,
@@ -459,7 +424,7 @@ class TwitterNewsProvider : NewsProvider() {
         i: Int,
         username: String,
     ) {
-        val userLang = _userNamesLang.getOrNull(i) ?: LocaleUtils.UNKNOWN
+        val userLang = config.getFeedsLangOrDefault(i)
         if (LocaleUtils.MULTIPLE != userLang
             && LocaleUtils.UNKNOWN != userLang
             && LocaleUtils.getDefaultLanguage() != userLang
@@ -468,7 +433,7 @@ class TwitterNewsProvider : NewsProvider() {
             return
         }
         // 1- load user ID
-        val userId = _userNamesId.getOrNull(i)?.takeIf { it.isNotBlank() } // provided (optional)
+        val userId = config.userNamesId.getOrNull(i)?.takeIf { it.isNotBlank() } // provided (optional)
             ?: getStorage(context).getUserNameId(username, EMPTY)
                 .takeIf { it.isNotBlank() }
             ?: loadUserNameIdFromApi(twitterApi, token, username)
@@ -513,18 +478,13 @@ class TwitterNewsProvider : NewsProvider() {
                 MTLogK.w(this, "SKIP loading '$username': no response!")
                 return
             }
-        val targetUUID = _userNamesTarget.getOrNull(i)?.takeIf { it.isNotBlank() }
-            ?: _targetAuthority.takeIf { it.isNotBlank() }
-            ?: AgencyUtils.getAgencyAuthority(context)
-            ?: EMPTY.takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
+        val targetUUID = config.getTargetOrDefault(i, getDefaultTarget = { getDefaultTargetAuthority(context, importedProviderConfig) })
             ?: run {
                 MTLogK.w(this, "SKIP loading '$username': no target UUID!")
                 return
             }
-        val severity = _userNamesSeverity.getOrNull(i)
-            ?: context.resources.getInteger(_userNamesSeverityDefaultResId)
-        val noteworthyInMs = _userNamesNoteworthy.getOrNull(i)
-            ?: context.resources.getString(_userNamesNoteworthyDefaultResId).toLong()
+        val severity = config.getFeedsSeverity(i)
+        val noteworthyInMs = config.getFeedsNoteworthy(i)
         var loadedNewsCount = 0
         val tweetsResp = response.data
         val tweetsRespIncludedExpansions = response.includes
@@ -532,7 +492,7 @@ class TwitterNewsProvider : NewsProvider() {
         tweetsResp
             ?.forEach { tweet ->
                 readNews(
-                    context,
+                    config,
                     tweet,
                     tweetsRespIncludedExpansions,
                     authority,
@@ -572,7 +532,7 @@ class TwitterNewsProvider : NewsProvider() {
     }
 
     private fun readNews(
-        context: Context,
+        config: TwitterNewsConfig,
         tweet: Tweet,
         includedExpansions: TweetIncludes?,
         authority: String,
@@ -594,7 +554,7 @@ class TwitterNewsProvider : NewsProvider() {
         @Suppress("SpellCheckingInspection")
         val authorUserName = author?.username ?: userName // "montransit"
         val authorName = author?.name ?: authorUserName // "MonTransit"
-        val userProfileImageUrl = author?.profileImageUrl ?: ""
+        val userProfileImageUrl = author?.profileImageUrl.orEmpty()
 
         val link = getNewsWebURL(tweet, authorUserName)
         val text = buildString {
@@ -618,13 +578,7 @@ class TwitterNewsProvider : NewsProvider() {
         val lang: String = getLang(tweet, userLang)
         val createdAtInMs = tweet.createdAt?.time
             ?: newLastUpdateInMs // should never happen
-        val colorString = _userNamesColors.getOrNull(_userNames.indexOf(authorUserName))?.takeIf { it.isNotBlank() }
-            ?: _color.takeIf { it.isNotBlank() }
-            ?: AgencyUtils.getAgencyColor(context)
-            ?: ColorUtils.BLACK
-                .also {
-                    MTLogK.w(this, "No color found for '$userName'! (used fallback)")
-                }
+        val colorString = config.getFeedsColors(config.userNames.indexOf(authorUserName))
         return News(
             null,
             authority,

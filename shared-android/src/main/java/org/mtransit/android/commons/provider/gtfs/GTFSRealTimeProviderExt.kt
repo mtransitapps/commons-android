@@ -11,9 +11,6 @@ import org.mtransit.android.commons.data.Stop
 import org.mtransit.android.commons.data.toRouteDirection
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider.MT_HASH_SECRET_AND_DATE
-import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAGENCY_URL_HEADER_NAMES
-import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAGENCY_URL_HEADER_VALUES
-import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAGENCY_URL_TOKEN
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAgencyRouteDirectionStopTagTargetUUID
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAgencyRouteDirectionTagTargetUUID
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAgencyRouteStopTagTargetUUID
@@ -21,9 +18,6 @@ import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAgencyRoute
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAgencyRouteTypeTagTargetUUID
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAgencyStopTagTargetUUID
 import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getAgencyTagTargetUUID
-import org.mtransit.android.commons.provider.GTFSRealTimeProvider.getTARGET_AUTHORITY
-import org.mtransit.android.commons.provider.GTFSRealTimeProvider.isIGNORE_DIRECTION
-import org.mtransit.android.commons.provider.GTFSRealTimeProvider.isUSE_URL_HASH_SECRET_AND_DATE
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.optAgencyIdNotEmpty
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.optRouteIdNotEmpty
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.optStopIdNotEmpty
@@ -36,29 +30,23 @@ import com.google.transit.realtime.GtfsRealtime.TripDescriptor as GTripDescripto
 import com.google.transit.realtime.GtfsRealtime.TripUpdate.StopTimeUpdate as GTUStopTimeUpdate
 
 val Int.isValidDirection get() = this in 0..1
-val GTFSRealTimeProvider.ignoreDirection get() = isIGNORE_DIRECTION(requireContextCompat())
+val GTFSRealTimeProvider.ignoreDirection get() = config.ignoreDirection
 val GTFSRealTimeProvider.targetAuthority get() = getTARGET_AUTHORITY(requireContextCompat())
 
 fun GTFSRealTimeProvider.parseAgencyId(es: GEntitySelector) = es.optAgencyIdNotEmpty?.let { parseAgencyId(it) }
 fun GTFSRealTimeProvider.parseAgencyId(gAgencyId: String) = gAgencyId.originalIdToId(agencyIdCleanupPattern)
-private val GTFSRealTimeProvider.agencyIdCleanupPattern get() = getAgencyIdCleanupPattern(requireContextCompat())
 
 fun GTFSRealTimeProvider.parseRouteId(es: GEntitySelector) = es.optRouteIdNotEmpty?.let { parseRouteId(it) }
 fun GTFSRealTimeProvider.parseRouteId(td: GTripDescriptor) = td.optRouteIdNotEmpty?.let { parseRouteId(it) }
 fun GTFSRealTimeProvider.parseRouteId(gRouteId: String) = gRouteId.originalIdToHash(routeIdCleanupPattern)
-private val GTFSRealTimeProvider.routeIdCleanupPattern get() = getRouteIdCleanupPattern(requireContextCompat())
 
 fun GTFSRealTimeProvider.parseTripId(td: GTripDescriptor) = td.optTripIdNotEmpty?.let { parseTripId(it) }
 fun GTFSRealTimeProvider.parseTripId(gTripId: String) = gTripId.originalIdToId(tripIdCleanupPattern)
-private val GTFSRealTimeProvider.tripIdCleanupPattern get() = getTripIdCleanupPattern(requireContextCompat())
 
 @Suppress("unused")
 fun GTFSRealTimeProvider.parseStopId(stu: GTUStopTimeUpdate) = stu.optStopIdNotEmpty?.let { parseStopId(it) }
 fun GTFSRealTimeProvider.parseStopId(es: GEntitySelector) = es.optStopIdNotEmpty?.let { parseStopId(it) }
 fun GTFSRealTimeProvider.parseStopId(gStopId: String) = gStopId.originalIdToHash(stopIdCleanupPattern)
-private val GTFSRealTimeProvider.stopIdCleanupPattern get() = getStopIdCleanupPattern(requireContextCompat())
-
-val GTFSRealTimeProvider.agencyTag get() = getAgencyTag(requireContextCompat())
 
 val GTFSRealTimeProvider.storage get() = getStorage(requireContextCompat())
 
@@ -188,9 +176,10 @@ fun GTFSRealTimeProvider.makeRequest(
     val token = getAGENCY_URL_TOKEN(context) // use local token 1st for new/updated API URL & tokens
         .takeIf { it.isNotBlank() }
         ?: this.providedAgencyUrlToken
-        ?: "" // compat w/ API w/o token
+            .orEmpty() // compat w/ API w/o token
     var urlString = getUrlString(token)
-    if (isUSE_URL_HASH_SECRET_AND_DATE(context)) {
+    val config = config
+    if (config.useUrlHashSecretAndDate) {
         getHashSecretAndDate(context)?.let { hash ->
             urlString = urlString.replace(MT_HASH_SECRET_AND_DATE.toRegex(), hash.trim())
         }
@@ -205,7 +194,7 @@ fun GTFSRealTimeProvider.makeRequest(
     return Request.Builder()
         .url(url)
         .apply {
-            val agencyUrlHeaderNames = getAGENCY_URL_HEADER_NAMES(context)
+            val agencyUrlHeaderNames = config.urlHeaderNames
             val agencyUrlHeaderValues = getAGENCY_URL_HEADER_VALUES(context)
             if (agencyUrlHeaderNames.size != agencyUrlHeaderValues.size) return@apply
             for (i in agencyUrlHeaderNames.indices) {

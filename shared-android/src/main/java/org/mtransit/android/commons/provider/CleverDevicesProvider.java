@@ -1,5 +1,7 @@
 package org.mtransit.android.commons.provider;
 
+import static org.mtransit.android.commons.provider.cleverdevices.CleverDevicesConfig.validateProviderConfig;
+
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.content.Context;
@@ -17,7 +19,6 @@ import androidx.annotation.Nullable;
 import org.mtransit.android.commons.MTLog;
 import org.mtransit.android.commons.NetworkUtils;
 import org.mtransit.android.commons.R;
-import org.mtransit.android.commons.SqlUtils;
 import org.mtransit.android.commons.TimeUtils;
 import org.mtransit.android.commons.UriUtils;
 import org.mtransit.android.commons.data.Accessibility;
@@ -29,13 +30,18 @@ import org.mtransit.android.commons.data.Schedule;
 import org.mtransit.android.commons.data.Schedule.Timestamp;
 import org.mtransit.android.commons.data.ScheduleStatusFilter;
 import org.mtransit.android.commons.helpers.MTDefaultHandler;
-import org.mtransit.android.commons.provider.agency.AgencyUtils;
+import org.mtransit.android.commons.provider.cleverdevices.CleverDevicesConfig;
+import org.mtransit.android.commons.provider.cleverdevices.CleverDevicesDbHelper;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
 import org.mtransit.commons.CleanUtils;
 import org.mtransit.commons.CollectionUtils;
+import org.mtransit.commons.FeatureFlags;
 import org.mtransit.commons.SourceUtils;
 import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
@@ -48,7 +54,6 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -61,7 +66,7 @@ import javax.xml.parsers.SAXParserFactory;
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-public class CleverDevicesProvider extends MTContentProvider implements StatusProviderContract {
+public class CleverDevicesProvider extends MTContentProvider implements ConfigurableProvider, StatusProviderContract {
 
 	private static final String LOG_TAG = CleverDevicesProvider.class.getSimpleName();
 
@@ -72,34 +77,113 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	}
 
 	@NonNull
+	@Override
+	public String getType() {
+		return ProviderConfig.TYPE_CLEVER_DEVICES;
+	}
+
+	@NonNull
 	private static UriMatcher getNewUriMatcher(@NonNull String authority) {
 		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		StatusProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
+		}
+		return URI_MATCHER;
+	}
+
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@Nullable
+	private volatile CleverDevicesConfig config = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		validateProviderConfig(this.importedProviderConfig, config);
+		this.config = CleverDevicesConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	@NonNull
+	public CleverDevicesConfig getConfig() {
+		CleverDevicesConfig config = this.config;
+		if (config == null) {
+			config = CleverDevicesConfig.fromResources(requireContextCompat());
+			this.config = config;
+		}
+		return config;
+	}
+
+	@Nullable
+	public CleverDevicesConfig getImportedConfig() {
+		return this.importedProviderConfig == null ? null : this.config;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return CleverDevicesConfig.toProviderConfig(
+				getConfig(),
+				getAUTHORITY(context),
+				context.getString(R.string.clever_devices_status_for_poi_authority)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final CleverDevicesDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.clever_devices_authority);
 		}
@@ -107,73 +191,17 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
 		return authorityUri;
-	}
-
-	@Nullable
-	private static String statusUrlAndRSNAndStopCode = null;
-
-	/**
-	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getSTATUS_URL_AND_RSN_AND_STOP_CODE(@NonNull Context context) {
-		if (statusUrlAndRSNAndStopCode == null) {
-			statusUrlAndRSNAndStopCode = context.getResources().getString(R.string.clever_devices_status_url_and_rsn_and_stop_code);
-		}
-		return statusUrlAndRSNAndStopCode;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadsignCleanRegex = null;
-
-	/**
-	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEADSIGN_CLEAN_REGEX(@NonNull Context context) {
-		if (scheduleHeadsignCleanRegex == null) {
-			scheduleHeadsignCleanRegex = Arrays.asList(context.getResources().getStringArray(R.array.clever_devices_schedule_head_sign_clean_regex));
-		}
-		return scheduleHeadsignCleanRegex;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadsignCleanReplacement = null;
-
-	/**
-	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEADSIGN_CLEAN_REPLACEMENT(@NonNull Context context) {
-		if (scheduleHeadsignCleanReplacement == null) {
-			scheduleHeadsignCleanReplacement = Arrays
-					.asList(context.getResources().getStringArray(R.array.clever_devices_schedule_head_sign_clean_replacement));
-		}
-		return scheduleHeadsignCleanReplacement;
-	}
-
-	@Nullable
-	private static Boolean scheduleHeadsignToLowerCase = null;
-
-	/**
-	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
-	 */
-	private static boolean isSCHEDULE_HEADSIGN_TO_LOWER_CASE(@NonNull Context context) {
-		if (scheduleHeadsignToLowerCase == null) {
-			scheduleHeadsignToLowerCase = context.getResources().getBoolean(R.bool.clever_devices_schedule_head_sign_to_lower_case);
-		}
-		return scheduleHeadsignToLowerCase;
 	}
 
 	@Override
@@ -249,18 +277,17 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 		return getCachedStatus(statusFilter);
 	}
 
-	private static String getRealTimeStatusUrlString(@NonNull Context context, @NonNull RouteDirectionStop rds) {
+	private String getRealTimeStatusUrlString(@NonNull RouteDirectionStop rds) {
 		if (TextUtils.isEmpty(rds.getStop().getCode())) {
 			MTLog.w(LOG_TAG, "Can't create real-time status URL (no stop code) for %s", rds);
 			return null;
 		}
-		return String.format(getSTATUS_URL_AND_RSN_AND_STOP_CODE(context), rds.getRoute().getShortName(), rds.getStop().getCode());
+		return String.format(getConfig().getStatusUrl(), rds.getRoute().getShortName(), rds.getStop().getCode());
 	}
 
 	private void loadRealTimeStatusFromWWW(@NonNull RouteDirectionStop rds) {
 		try {
-			final Context context = requireContextCompat();
-			String urlString = getRealTimeStatusUrlString(context, rds);
+			String urlString = getRealTimeStatusUrlString(rds);
 			if (TextUtils.isEmpty(urlString)) {
 				return;
 			}
@@ -277,7 +304,7 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 				SAXParser sp = spf.newSAXParser();
 				XMLReader xr = sp.getXMLReader();
 				CleverDevicesPredictionsDataHandler handler = new CleverDevicesPredictionsDataHandler(
-						this, newLastUpdateInMs, AgencyUtils.getAgencyTimeZoneId(context), sourceLabel, rds
+						this, newLastUpdateInMs, getConfig().getTimeZoneId(), sourceLabel, rds
 				);
 				xr.setContentHandler(handler);
 				xr.parse(new InputSource(httpUrlConnection.getInputStream()));
@@ -314,7 +341,7 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	@Nullable
 	private CleverDevicesDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
 	private CleverDevicesDbHelper getDBHelper(@NonNull Context context) {
@@ -339,7 +366,7 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	 * Override if multiple {@link CleverDevicesProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return CleverDevicesDbHelper.getDbVersion(requireContextCompat());
+		return CleverDevicesDbHelper.getCleverDevicesDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -347,7 +374,9 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	 */
 	@NonNull
 	public CleverDevicesDbHelper getNewDbHelper(@NonNull Context context) {
-		return new CleverDevicesDbHelper(context.getApplicationContext());
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new CleverDevicesDbHelper(context.getApplicationContext(),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -382,6 +411,9 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = StatusProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -392,6 +424,9 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = StatusProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -447,6 +482,8 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 
 		@NonNull
 		private final CleverDevicesProvider provider;
+		@NonNull
+		private final CleverDevicesConfig config;
 		private final long lastUpdateInMs;
 		@NonNull
 		private final String localTimeZoneId;
@@ -475,6 +512,7 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 				@NonNull RouteDirectionStop rds
 		) {
 			this.provider = provider;
+			this.config = provider.getConfig();
 			this.lastUpdateInMs = lastUpdateInMs;
 			this.localTimeZoneId = localTimeZoneId;
 			this.sourceLabel = sourceLabel;
@@ -578,13 +616,13 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 
 		private String cleanTripHeadsign(@NonNull Context context, String tripHeadsign, RouteDirectionStop optRDS) {
 			try {
-				if (isSCHEDULE_HEADSIGN_TO_LOWER_CASE(context)) {
+				if (this.config.getScheduleHeadSignToLowerCase()) {
 					tripHeadsign = tripHeadsign.toLowerCase(Locale.ENGLISH);
 				}
-				for (int c = 0; c < getSCHEDULE_HEADSIGN_CLEAN_REGEX(context).size(); c++) {
+				for (int c = 0; c < this.config.getScheduleHeadSignCleanRegex().size(); c++) {
 					try {
-						tripHeadsign = Pattern.compile(getSCHEDULE_HEADSIGN_CLEAN_REGEX(context).get(c), Pattern.CASE_INSENSITIVE)
-								.matcher(tripHeadsign).replaceAll(getSCHEDULE_HEADSIGN_CLEAN_REPLACEMENT(context).get(c));
+						tripHeadsign = Pattern.compile(this.config.getScheduleHeadSignCleanRegex().get(c), Pattern.CASE_INSENSITIVE)
+								.matcher(tripHeadsign).replaceAll(this.config.getScheduleHeadSignCleanReplacement().get(c));
 					} catch (Exception e) {
 						MTLog.w(this, e, "Error while cleaning trip head sign %s for %s cleaning configuration!", tripHeadsign, c);
 					}
@@ -603,60 +641,4 @@ public class CleverDevicesProvider extends MTContentProvider implements StatusPr
 		}
 	}
 
-	public static class CleverDevicesDbHelper extends MTSQLiteOpenHelper {
-
-		private static final String LOG_TAG = CleverDevicesDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link CleverDevicesDbHelper} implementations in same app.
-		 */
-		protected static final String DB_NAME = "cleverdevices.db";
-
-		static final String T_CLEVER_DEVICES_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_CLEVER_DEVICES_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_CLEVER_DEVICES_STATUS).build();
-
-		private static final String T_CLEVER_DEVICES_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_CLEVER_DEVICES_STATUS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link CleverDevicesDbHelper} in same app.
-		 */
-		public static int getDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.clever_devices_db_version);
-			}
-			return dbVersion;
-		}
-
-		CleverDevicesDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_CLEVER_DEVICES_STATUS_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		public boolean isDbExist(@NonNull Context context) {
-			return SqlUtils.isDbExist(context, DB_NAME);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_CLEVER_DEVICES_STATUS_SQL_CREATE);
-		}
-	}
 }

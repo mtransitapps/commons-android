@@ -1,5 +1,7 @@
 package org.mtransit.android.commons.provider;
 
+import static org.mtransit.android.commons.provider.regina.ReginaTransitConfig.validateProviderConfig;
+
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.content.Context;
@@ -17,7 +19,6 @@ import org.mtransit.android.commons.FileUtils;
 import org.mtransit.android.commons.MTLog;
 import org.mtransit.android.commons.NetworkUtils;
 import org.mtransit.android.commons.R;
-import org.mtransit.android.commons.SqlUtils;
 import org.mtransit.android.commons.ThreadSafeDateFormatter;
 import org.mtransit.android.commons.TimeUtils;
 import org.mtransit.android.commons.UriUtils;
@@ -26,11 +27,17 @@ import org.mtransit.android.commons.data.POIStatus;
 import org.mtransit.android.commons.data.RouteDirectionStop;
 import org.mtransit.android.commons.data.Schedule;
 import org.mtransit.android.commons.data.ScheduleStatusFilter;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
+import org.mtransit.android.commons.provider.regina.ReginaTransitConfig;
+import org.mtransit.android.commons.provider.regina.ReginaTransitDbHelper;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
 import org.mtransit.commons.CleanUtils;
+import org.mtransit.commons.FeatureFlags;
 import org.mtransit.commons.SourceUtils;
 
 import java.net.HttpURLConnection;
@@ -48,7 +55,7 @@ import java.util.regex.Pattern;
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-public class ReginaTransitProvider extends MTContentProvider implements StatusProviderContract {
+public class ReginaTransitProvider extends MTContentProvider implements ConfigurableProvider, StatusProviderContract {
 
 	protected static final String LOG_TAG = ReginaTransitProvider.class.getSimpleName();
 
@@ -59,34 +66,113 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	}
 
 	@NonNull
+	@Override
+	public String getType() {
+		return ProviderConfig.TYPE_REGINA_TRANSIT;
+	}
+
+	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
 		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		StatusProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
+		}
+		return URI_MATCHER;
+	}
+
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@Nullable
+	private volatile ReginaTransitConfig config = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		validateProviderConfig(this.importedProviderConfig, config);
+		this.config = ReginaTransitConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	@NonNull
+	public ReginaTransitConfig getConfig() {
+		ReginaTransitConfig config = this.config;
+		if (config == null) {
+			config = ReginaTransitConfig.fromResources(requireContextCompat());
+			this.config = config;
+		}
+		return config;
+	}
+
+	@Nullable
+	public ReginaTransitConfig getImportedConfig() {
+		return this.importedProviderConfig == null ? null : this.config;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return ReginaTransitConfig.toProviderConfig(
+				getConfig(),
+				getAUTHORITY(context),
+				context.getString(R.string.regina_transit_status_for_poi_authority)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final ReginaTransitDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link ReginaTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link ReginaTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.regina_transit_authority);
 		}
@@ -94,13 +180,13 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link ReginaTransitProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
@@ -165,10 +251,6 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 		return getCachedStatus(statusFilter);
 	}
 
-	private static final String REGINA_TZ_ID = "America/Regina";
-
-	private static final TimeZone REGINA_TZ = TimeZone.getTimeZone(REGINA_TZ_ID);
-
 	private static final TimeZone UTC_TZ = TimeZone.getTimeZone("UTC");
 
 	protected static final ThreadSafeDateFormatter DATE_FORMATTER_UTC;
@@ -179,16 +261,13 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 		DATE_FORMATTER_UTC = dateFormatter;
 	}
 
-	private static final String REAL_TIME_URL_PART_1_BEFORE_STOP_CODE = "https://transitlive.com/ajax/livemap.php?action=stop_times&stop=";
-	private static final String REAL_TIME_URL_PART_2_BEFORE_ROUTE_SHORT_NAME = "&routes=";
-	private static final String REAL_TIME_URL_PART_3 = "&lim=21";
-
-	private static String getRealTimeStatusUrlString(@NonNull RouteDirectionStop rds) {
-		return REAL_TIME_URL_PART_1_BEFORE_STOP_CODE + //
-				rds.getStop().getCode() + //
-				REAL_TIME_URL_PART_2_BEFORE_ROUTE_SHORT_NAME + //
-				rds.getRoute().getShortName() + //
-				REAL_TIME_URL_PART_3;
+	@NonNull
+	private String getRealTimeStatusUrlString(@NonNull RouteDirectionStop rds) {
+		return String.format(
+				getConfig().getStatusUrl(),
+				rds.getStop().getCode(),
+				rds.getRoute().getShortName()
+		);
 	}
 
 	private static final long PROVIDER_PRECISION_IN_MS = TimeUnit.SECONDS.toMillis(10L);
@@ -199,7 +278,7 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 		try {
 			final String urlString = getRealTimeStatusUrlString(rds);
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			final String sourceLabel = SourceUtils.getSourceLabel(REAL_TIME_URL_PART_1_BEFORE_STOP_CODE);
+			final String sourceLabel = SourceUtils.getSourceLabel(getConfig().getStatusUrl());
 			final URL url = new URL(urlString);
 			final URLConnection urlc = url.openConnection();
 			NetworkUtils.setupUrlConnection(urlc);
@@ -208,14 +287,16 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 			case HttpURLConnection.HTTP_OK:
 				final long newLastUpdateInMs = TimeUtils.currentTimeMillis();
 				final String jsonString = FileUtils.getString(urlc.getInputStream());
+				final String timeZoneId = getConfig().getTimeZoneId();
+				final TimeZone timeZone = TimeZone.getTimeZone(timeZoneId);
 				MTLog.d(this, "loadRealTimeStatusFromWWW() > jsonString: %s.", jsonString);
 				final Collection<POIStatus> statuses = ReginaTransitProviderExtKt.toStatusesOrNull(
 						jsonString,
-						REGINA_TZ_ID,
+						timeZoneId,
 						newLastUpdateInMs - ONE_HOUR,
 						rds.getStop().getCode(),
 						() -> {
-							final Calendar beginningOfTodayCal = Calendar.getInstance(REGINA_TZ);
+							final Calendar beginningOfTodayCal = Calendar.getInstance(timeZone);
 							beginningOfTodayCal.set(Calendar.HOUR_OF_DAY, 0);
 							beginningOfTodayCal.set(Calendar.MINUTE, 0);
 							beginningOfTodayCal.set(Calendar.SECOND, 0);
@@ -230,7 +311,7 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 								newLastUpdateInMs,
 								PROVIDER_PRECISION_IN_MS,
 								false,
-								REGINA_TZ_ID,
+								timeZoneId,
 								sourceLabel,
 								false
 						),
@@ -331,7 +412,7 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	@Nullable
 	private ReginaTransitDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
 	private ReginaTransitDbHelper getDBHelper(@NonNull Context context) {
@@ -356,7 +437,7 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	 * Override if multiple {@link ReginaTransitProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return ReginaTransitDbHelper.getDbVersion(requireContextCompat());
+		return ReginaTransitDbHelper.getReginaDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -364,7 +445,9 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	 */
 	@NonNull
 	public ReginaTransitDbHelper getNewDbHelper(@NonNull Context context) {
-		return new ReginaTransitDbHelper(context.getApplicationContext());
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new ReginaTransitDbHelper(context.getApplicationContext(),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -399,6 +482,9 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = StatusProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -409,6 +495,9 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = StatusProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -435,60 +524,4 @@ public class ReginaTransitProvider extends MTContentProvider implements StatusPr
 		return null;
 	}
 
-	public static class ReginaTransitDbHelper extends MTSQLiteOpenHelper {
-
-		private static final String LOG_TAG = ReginaTransitDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link ReginaTransitDbHelper} implementations in same app.
-		 */
-		protected static final String DB_NAME = "reginatransit.db";
-
-		static final String T_TRANSIT_LIVE_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_TRANSIT_LIVE_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_TRANSIT_LIVE_STATUS).build();
-
-		private static final String T_TRANSIT_LIVE_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_TRANSIT_LIVE_STATUS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link ReginaTransitDbHelper} in same app.
-		 */
-		public static int getDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.regina_transit_db_version);
-			}
-			return dbVersion;
-		}
-
-		ReginaTransitDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_TRANSIT_LIVE_STATUS_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		public boolean isDbExist(@NonNull Context context) {
-			return SqlUtils.isDbExist(context, DB_NAME);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_TRANSIT_LIVE_STATUS_SQL_CREATE);
-		}
-	}
 }

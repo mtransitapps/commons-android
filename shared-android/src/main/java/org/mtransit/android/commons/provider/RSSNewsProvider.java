@@ -2,10 +2,6 @@ package org.mtransit.android.commons.provider;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.content.UriMatcher;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
@@ -18,7 +14,6 @@ import org.mtransit.android.commons.HtmlUtils;
 import org.mtransit.android.commons.LocaleUtils;
 import org.mtransit.android.commons.MTLog;
 import org.mtransit.android.commons.NetworkUtils;
-import org.mtransit.android.commons.PreferenceUtils;
 import org.mtransit.android.commons.R;
 import org.mtransit.android.commons.SecurityUtils;
 import org.mtransit.android.commons.SqlUtils;
@@ -29,10 +24,16 @@ import org.mtransit.android.commons.TimeUtils;
 import org.mtransit.android.commons.UriUtils;
 import org.mtransit.android.commons.data.News;
 import org.mtransit.android.commons.helpers.MTDefaultHandler;
-import org.mtransit.android.commons.provider.agency.AgencyUtils;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType;
+import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider;
 import org.mtransit.android.commons.provider.news.NewsProvider;
+import org.mtransit.android.commons.provider.news.NewsProviderContract;
 import org.mtransit.android.commons.provider.news.NewsTextFormatter;
+import org.mtransit.android.commons.provider.news.rss.RSSNewsDbHelper;
 import org.mtransit.android.commons.provider.news.rss.RssNewProviderUtils;
+import org.mtransit.android.commons.provider.news.rss.RssNewsConfig;
+import org.mtransit.android.commons.provider.news.rss.RssStorage;
 import org.mtransit.commons.CleanUtils;
 import org.mtransit.commons.CollectionUtils;
 import org.mtransit.commons.CommonsApp;
@@ -41,12 +42,12 @@ import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
 
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.SocketException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
@@ -72,7 +73,7 @@ import okhttp3.Response;
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-public class RSSNewsProvider extends NewsProvider {
+public class RSSNewsProvider extends ConfigurableNewsProvider {
 
 	private static final String LOG_TAG = RSSNewsProvider.class.getSimpleName();
 
@@ -82,38 +83,67 @@ public class RSSNewsProvider extends NewsProvider {
 		return LOG_TAG;
 	}
 
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	private static final String PREF_KEY_AGENCY_LAST_UPDATE_MS = RSSNewsDbHelper.PREF_KEY_AGENCY_LAST_UPDATE_MS;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	private static final String PREF_KEY_AGENCY_LAST_UPDATE_LANG = RSSNewsDbHelper.PREF_KEY_AGENCY_LAST_UPDATE_LANG;
-
-	@Nullable
-	private static UriMatcher uriMatcher = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
-		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
-		}
-		return uriMatcher;
+	@ProviderType
+	@Override
+	public @NonNull String getType() {
+		return ProviderConfig.TYPE_RSS;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private volatile RssNewsConfig rssNewsConfig = null;
+
+	@Override
+	protected void configureNewsConfig(@NonNull ProviderConfig config) {
+		rssNewsConfig = RssNewsConfig.fromProviderConfig(config);
+	}
+
+	@NonNull
+	private RssNewsConfig getConfig() {
+		final RssNewsConfig rssNewsConfig = this.rssNewsConfig;
+		if (rssNewsConfig != null) {
+			return rssNewsConfig;
+		}
+		final RssNewsConfig newConfig = RssNewsConfig.fromResources(requireContextCompat());
+		this.rssNewsConfig = newConfig;
+		return newConfig;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = getImportedProviderConfig();
+		if (imported != null) return imported;
+		final RssNewsConfig config = getConfig();
+		final String targetAuthority = RssNewProviderUtils.getDefaultTargetAuthority(requireContextCompat(), null); // default target for all feeds
+		if (targetAuthority == null) {
+			throw new IllegalStateException("No default target UUID for '" + getAuthority() + "'!");
+		}
+		return RssNewsConfig.toProviderConfig(
+				config,
+				getAuthority(),
+				targetAuthority
+		);
+	}
+
+	@Override
+	public void closeConfiguredRuntime() {
+		super.closeConfiguredRuntime();
+		storage = null;
+		okHttpClient = null;
+	}
+
+	@Nullable
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = getImportedProviderConfig();
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.rss_authority);
 		}
@@ -121,157 +151,17 @@ public class RSSNewsProvider extends NewsProvider {
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
 		return authorityUri;
-	}
-
-	@Nullable
-	private static Boolean copyToFileInsteadOfStreaming = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	private static boolean isCOPY_TO_FILE_INSTEAD_OF_STREAMING(@NonNull Context context) {
-		if (copyToFileInsteadOfStreaming == null) {
-			copyToFileInsteadOfStreaming = context.getResources().getBoolean(R.bool.rss_copy_to_file_instead_of_streaming);
-		}
-		return copyToFileInsteadOfStreaming;
-	}
-
-	@Nullable
-	private static Boolean useCustomSSLCertificate = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	private static boolean isUSE_CUSTOM_SSL_CERTIFICATE(@NonNull Context context) {
-		if (useCustomSSLCertificate == null) {
-			useCustomSSLCertificate = context.getResources().getBoolean(R.bool.rss_use_custom_ssl_certificate);
-		}
-		return useCustomSSLCertificate;
-	}
-
-	@Nullable
-	private static java.util.List<String> fileCleaningRegex = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getFILE_CLEANING_REGEX(@NonNull Context context) {
-		if (fileCleaningRegex == null) {
-			fileCleaningRegex = Arrays.asList(context.getResources().getStringArray(R.array.rss_file_cleaning_regex));
-		}
-		return fileCleaningRegex;
-	}
-
-	@Nullable
-	private static java.util.List<String> fileCleaningReplacement = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getFILE_CLEANING_REPLACEMENT(@NonNull Context context) {
-		if (fileCleaningReplacement == null) {
-			fileCleaningReplacement = Arrays.asList(context.getResources().getStringArray(R.array.rss_file_cleaning_replacement));
-		}
-		return fileCleaningReplacement;
-	}
-
-	@Nullable
-	private static java.util.List<String> feeds = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getFEEDS(@NonNull Context context) {
-		if (feeds == null) {
-			feeds = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds));
-		}
-		return feeds;
-	}
-
-	@Nullable
-	private static java.util.List<String> feedsAuthorIcon = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getFEEDS_AUTHOR_ICON(@NonNull Context context) {
-		if (feedsAuthorIcon == null) {
-			feedsAuthorIcon = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds_author_icon));
-		}
-		return feedsAuthorIcon;
-	}
-
-	@Nullable
-	private static java.util.List<String> feedsAuthorUrl = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getFEEDS_AUTHOR_URL(@NonNull Context context) {
-		if (feedsAuthorUrl == null) {
-			feedsAuthorUrl = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds_author_url));
-		}
-		return feedsAuthorUrl;
-	}
-
-	@Nullable
-	private static java.util.List<String> feedsLabel = null;
-
-	/**
-	 * Override if multiple {@link RSSNewsProvider} implementations in same app.
-	 */
-	// TODO remove rss_feeds_label after MTfull-description.txt.MT.sh migrated
-	@NonNull
-	private static java.util.List<String> getFEEDS_LABEL(@NonNull Context context) {
-		if (feedsLabel == null) {
-			feedsLabel = Arrays.asList(context.getResources().getStringArray(R.array.rss_feeds_label));
-		}
-		return feedsLabel;
-	}
-
-	@NonNull
-	@Override
-	public UriMatcher getURI_MATCHER() {
-		return getURIMATCHER(requireContextCompat());
-	}
-
-	@Nullable
-	private NewsDbHelper dbHelper;
-	private static int currentDbVersion = -1;
-
-	@NonNull
-	private NewsDbHelper getDBHelper(@NonNull Context context) {
-		if (dbHelper == null) { // initialize
-			dbHelper = getNewDbHelper(context);
-			currentDbVersion = getCurrentDbVersion();
-		} else { // reset
-			try {
-				if (currentDbVersion != getCurrentDbVersion()) {
-					dbHelper.close();
-					dbHelper = null;
-					return getDBHelper(context);
-				}
-			} catch (Exception e) { // fail if locked, will try again later
-				MTLog.w(this, e, "Can't check DB version!");
-			}
-		}
-		return dbHelper;
 	}
 
 	/**
@@ -279,7 +169,7 @@ public class RSSNewsProvider extends NewsProvider {
 	 */
 	@Override
 	public int getCurrentDbVersion() {
-		return RSSNewsDbHelper.getDbVersion(requireContextCompat());
+		return RSSNewsDbHelper.getRssDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -288,24 +178,9 @@ public class RSSNewsProvider extends NewsProvider {
 	@NonNull
 	@Override
 	public NewsDbHelper getNewDbHelper(@NonNull Context context) {
-		return new RSSNewsDbHelper(context.getApplicationContext(), getStorage(context));
-	}
-
-	@NonNull
-	private SQLiteOpenHelper getDBHelper() {
-		return getDBHelper(requireContextCompat());
-	}
-
-	@NonNull
-	@Override
-	public SQLiteDatabase getReadDB() {
-		return getDBHelper().getReadableDatabase();
-	}
-
-	@NonNull
-	@Override
-	public SQLiteDatabase getWriteDB() {
-		return getDBHelper().getWritableDatabase();
+		final ProviderConfig imported = getImportedProviderConfig();
+		return new RSSNewsDbHelper(context.getApplicationContext(), getStorage(context),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@Override
@@ -335,6 +210,10 @@ public class RSSNewsProvider extends NewsProvider {
 	@NonNull
 	@Override
 	public String getAuthority() {
+		final ProviderConfig imported = getImportedProviderConfig();
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		return getAUTHORITY(requireContextCompat());
 	}
 
@@ -351,12 +230,12 @@ public class RSSNewsProvider extends NewsProvider {
 
 	@Nullable
 	@Override
-	public ArrayList<News> getCachedNews(@NonNull Filter newsFilter) {
+	public ArrayList<News> getCachedNews(@NonNull NewsProviderContract.Filter newsFilter) {
 		return NewsProvider.getCachedNewsS(this, newsFilter);
 	}
 
 	@Nullable
-	private static Collection<String> languages = null;
+	private Collection<String> languages = null;
 
 	@NonNull
 	@Override
@@ -375,21 +254,22 @@ public class RSSNewsProvider extends NewsProvider {
 
 	@Nullable
 	@Override
-	public ArrayList<News> getNewNews(@NonNull Filter newsFilter) {
+	public ArrayList<News> getNewNews(@NonNull NewsProviderContract.Filter newsFilter) {
 		updateAgencyNewsDataIfRequired(requireContextCompat(), newsFilter.isInFocusOrDefault());
 		return getCachedNews(newsFilter);
 	}
 
-	private volatile SharedPreferences storage = null;
+	private volatile RssStorage storage = null;
 
 	@NonNull
-	public SharedPreferences getStorage(@NonNull Context context) {
-		SharedPreferences storage = this.storage;
+	public RssStorage getStorage(@NonNull Context context) {
+		RssStorage storage = this.storage;
 		if (storage == null) {
 			synchronized (this) {
 				storage = this.storage;
 				if (storage == null) {
-					storage = PreferenceUtils.getPrefLcl(context.getApplicationContext());
+					final ProviderConfig imported = getImportedProviderConfig();
+					storage = new RssStorage(context.getApplicationContext(), imported == null ? null : imported.getAuthorityStoragePrefix());
 					this.storage = storage;
 				}
 			}
@@ -398,8 +278,8 @@ public class RSSNewsProvider extends NewsProvider {
 	}
 
 	private void updateAgencyNewsDataIfRequired(@NonNull Context context, boolean inFocus) {
-		final long lastUpdateInMs = getStorage(context).getLong(PREF_KEY_AGENCY_LAST_UPDATE_MS, 0L);
-		final String lastUpdateLang = getStorage(context).getString(PREF_KEY_AGENCY_LAST_UPDATE_LANG, StringUtils.EMPTY);
+		final long lastUpdateInMs = getStorage(context).getLastUpdateMs(0L);
+		final String lastUpdateLang = getStorage(context).getLastUpdateLang(StringUtils.EMPTY);
 		final long minUpdateMs = Math.min(getNewsMaxValidityInMs(), getNewsValidityInMs(inFocus));
 		final long nowInMs = TimeUtils.currentTimeMillis();
 		if (lastUpdateInMs + minUpdateMs > nowInMs
@@ -410,8 +290,8 @@ public class RSSNewsProvider extends NewsProvider {
 	}
 
 	private synchronized void updateAgencyNewsDataIfRequiredSync(@NonNull Context context, final long lastLastUpdateInMs, boolean inFocus) {
-		final long lastUpdateInMs = getStorage(context).getLong(PREF_KEY_AGENCY_LAST_UPDATE_MS, 0L);
-		final String lastUpdateLang = getStorage(context).getString(PREF_KEY_AGENCY_LAST_UPDATE_LANG, StringUtils.EMPTY);
+		final long lastUpdateInMs = getStorage(context).getLastUpdateMs(0L);
+		final String lastUpdateLang = getStorage(context).getLastUpdateLang(StringUtils.EMPTY);
 		if (lastUpdateInMs > lastLastUpdateInMs // IF new more recent last update DO
 				&& LocaleUtils.getDefaultLanguage().equals(lastUpdateLang)) {
 			return; // too late, another thread already updated
@@ -443,10 +323,7 @@ public class RSSNewsProvider extends NewsProvider {
 				deleteAllAgencyNewsData();
 			}
 			cacheNews(newNews);
-			final SharedPreferences.Editor editStorage = getStorage(context).edit();
-			editStorage.putLong(PREF_KEY_AGENCY_LAST_UPDATE_MS, nowInMs);
-			editStorage.putString(PREF_KEY_AGENCY_LAST_UPDATE_LANG, LocaleUtils.getDefaultLanguage());
-			editStorage.apply();
+			getStorage(context).saveLastUpdate(nowInMs, LocaleUtils.getDefaultLanguage());
 		} // else keep whatever we have until max validity reached
 	}
 
@@ -455,15 +332,15 @@ public class RSSNewsProvider extends NewsProvider {
 		try {
 			ArrayList<News> newNews = null;
 			int i = 0;
-			for (String urlString : getFEEDS(context)) {
-				String language = RssNewProviderUtils.pickLang(context, i);
+			for (String urlString : getConfig().getFeeds()) {
+				final String language = getConfig().getFeedsLangOrDefault(i);
 				if (!LocaleUtils.MULTIPLE.equals(language)
 						&& !LocaleUtils.UNKNOWN.equals(language)
 						&& !LocaleUtils.getDefaultLanguage().equals(language)) {
 					i++;
 					continue;
 				}
-				ArrayList<News> feedNews = loadAgencyNewsDataFromWWW(context, urlString, i++);
+				final ArrayList<News> feedNews = loadAgencyNewsDataFromWWW(context, urlString, i++);
 				if (feedNews != null) {
 					if (newNews == null) {
 						newNews = new ArrayList<>();
@@ -526,11 +403,18 @@ public class RSSNewsProvider extends NewsProvider {
 
 	private static final String PRIVATE_FILE_NAME = "rss.xml";
 
+	@NonNull
+	private String getPrivateFileName() {
+		final ProviderConfig imported = getImportedProviderConfig();
+		return imported == null ? PRIVATE_FILE_NAME : imported.getAuthorityStoragePrefix() + "_" + PRIVATE_FILE_NAME;
+	}
+
 	@Nullable
 	private ArrayList<News> loadAgencyNewsDataFromWWW(@NonNull Context context, String urlString, int i) {
 		try {
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			final String target = RssNewProviderUtils.pickTarget(context, i);
+			final RssNewsConfig config = getConfig();
+			final String target = config.getTargetOrDefault(i, () -> RssNewProviderUtils.getDefaultTargetAuthority(context, getImportedProviderConfig()));
 			if (target == null) {
 				MTLog.w(this, "SKIP loading '%s': no target UUID!", urlString);
 				return null;
@@ -541,12 +425,13 @@ public class RSSNewsProvider extends NewsProvider {
 			final URL url = new URL(urlString);
 			SSLSocketFactory sslSocketFactory = null;
 			TrustManagerFactory trustManagerFactory = null;
-			if (isUSE_CUSTOM_SSL_CERTIFICATE(context)) {
-				final Pair<SSLSocketFactory, TrustManagerFactory> factories = SecurityUtils.getSSLSocketFactory(context, R.raw.rss_custom_ssl_certificate);
-				if (factories != null) {
-					sslSocketFactory = factories.getFirst();
-					trustManagerFactory = factories.getSecond();
+			if (config.getUseCustomSslCertificate()) {
+				final Pair<SSLSocketFactory, TrustManagerFactory> factories;
+				try (InputStream certificate = config.openCustomSslCertificate()) {
+					factories = SecurityUtils.getSSLSocketFactory(certificate);
 				}
+				sslSocketFactory = factories.getFirst();
+				trustManagerFactory = factories.getSecond();
 			}
 			try (Response response = getOkHttpClient(context, sslSocketFactory, trustManagerFactory).newCall(urlRequest).execute()) {
 				switch (response.code()) {
@@ -555,23 +440,23 @@ public class RSSNewsProvider extends NewsProvider {
 					SAXParserFactory spf = SAXParserFactory.newInstance();
 					SAXParser sp = spf.newSAXParser();
 					XMLReader xr = sp.getXMLReader();
-					String authority = getAUTHORITY(context);
-					final int severity = RssNewProviderUtils.pickSeverity(context, i);
-					final long noteworthyInMs = RssNewProviderUtils.pickNoteworthy(context, i);
-					long maxValidityInMs = getNewsMaxValidityInMs();
-					final String color = RssNewProviderUtils.pickColor(context, i);
-					String authorIcon = CollectionUtils.getOrNull(getFEEDS_AUTHOR_ICON(context), i);
-					final String authorName = RssNewProviderUtils.pickAuthorName(context, i);
-					String authorUrl = getFEEDS_AUTHOR_URL(context).get(i);
+					final String authority = getAUTHORITY(context);
+					final int severity = config.getFeedsSeverity(i);
+					final long noteworthyInMs = config.getFeedsNoteworthy(i);
+					final long maxValidityInMs = getNewsMaxValidityInMs();
+					final String color = config.getFeedsColors(i);
+					final String authorIcon = config.getFeedsAuthorIconOrNull(i);
+					final String authorName = config.getFeedsAuthorName(i);
+					final String authorUrl = config.getFeedsAuthorUrl().get(i);
 					String label = RssNewProviderUtils.pickLabel(url);
 					if (TextUtils.isEmpty(label)) { // nice to have
-						label = getFEEDS_LABEL(context).get(i);
+						label = config.getFeedsLabel().get(i);
 					}
-					final String language = RssNewProviderUtils.pickLang(context, i);
-					final boolean ignoreGUID = RssNewProviderUtils.pickIgnoreGUID(context, i);
-					final boolean ignoreLink = RssNewProviderUtils.pickIgnoreLink(context, i);
-					final Pair<String, String> dateLinkFallback = RssNewProviderUtils.pickDateLinkFallback(context, i);
-					final String localTimeZoneId = AgencyUtils.getAgencyTimeZoneId(context);
+					final String language = config.getFeedsLangOrDefault(i);
+					final boolean ignoreGUID = config.getFeedsIgnoreGuidOrDefault(i);
+					final boolean ignoreLink = config.getFeedsIgnoreLinkOrDefault(i);
+					final Pair<String, String> dateLinkFallback = config.getDateLinkFallback(i);
+					final String localTimeZoneId = config.getTimeZone();
 					final RSSDataHandler handler = new RSSDataHandler(
 							url,
 							authority,
@@ -592,10 +477,12 @@ public class RSSNewsProvider extends NewsProvider {
 							localTimeZoneId
 					);
 					xr.setContentHandler(handler);
-					if (isCOPY_TO_FILE_INSTEAD_OF_STREAMING(context)) { // fix leading space (invalid!) #BIXI #Montreal
-						FileUtils.copyToPrivateFile(context, PRIVATE_FILE_NAME, response.body().byteStream(), RssNewProviderUtils.pickEncoding(context));
+					if (config.getCopyToFileInsteadOfStreaming()) { // fix leading space (invalid!) #BIXI #Montreal
+						FileUtils.copyToPrivateFile(context, getPrivateFileName(), response.body().byteStream(), config.getEncoding());
 						cleaningFile(context);
-						xr.parse(new InputSource(context.openFileInput(PRIVATE_FILE_NAME)));
+						try (InputStream feedFile = context.openFileInput(getPrivateFileName())) {
+							xr.parse(new InputSource(feedFile));
+						}
 					} else {
 						xr.parse(new InputSource(response.body().byteStream()));
 					}
@@ -630,16 +517,16 @@ public class RSSNewsProvider extends NewsProvider {
 
 	private void cleaningFile(@NonNull Context context) {
 		try {
-			java.util.List<String> fileCleaningRegex = getFILE_CLEANING_REGEX(context);
+			java.util.List<String> fileCleaningRegex = getConfig().getFileCleaningRegex();
 			int regexCount = fileCleaningRegex.size();
-			java.util.List<String> fileCleaningReplacement = getFILE_CLEANING_REPLACEMENT(context);
+			java.util.List<String> fileCleaningReplacement = getConfig().getFileCleaningReplacement();
 			int replacementCount = fileCleaningReplacement.size();
 			if (regexCount > 0 && replacementCount > 0) {
 				if (regexCount != replacementCount) {
 					MTLog.w(this, "Invalid number for file cleaning regex [%s] & replacement [%s] !", regexCount, replacementCount);
 					return;
 				}
-				String fileContent = FileUtils.getString(context.openFileInput(PRIVATE_FILE_NAME));
+				String fileContent = FileUtils.getString(context.openFileInput(getPrivateFileName()));
 				for (int i = 0; i < regexCount; i++) {
 					String regex = fileCleaningRegex.get(i);
 					if (TextUtils.isEmpty(regex)) {
@@ -649,7 +536,7 @@ public class RSSNewsProvider extends NewsProvider {
 					String replacement = fileCleaningReplacement.get(i);
 					fileContent = fileContent.replaceAll(regex, replacement);
 				}
-				FileUtils.copyToPrivateFile(context, PRIVATE_FILE_NAME, fileContent);
+				FileUtils.copyToPrivateFile(context, getPrivateFileName(), fileContent);
 			}
 		} catch (Exception e) {
 			MTLog.w(this, e, "Error while cleaning file!");
@@ -1106,7 +993,7 @@ public class RSSNewsProvider extends NewsProvider {
 			}
 			// DATE
 			try {
-				if (!currentUpdated.isEmpty()) {
+				if (!currentDate.isEmpty()) {
 					final Date date = DC_DATE_FORMATTER.parseThreadSafe(currentDate);
 					if (date != null) {
 						return date.getTime();
@@ -1132,88 +1019,6 @@ public class RSSNewsProvider extends NewsProvider {
 			}
 			MTLog.w(this, "Created fake date for news item!");
 			return getLastItemPublicationDateInMs() - TimeUnit.HOURS.toMillis(6L);
-		}
-	}
-
-	private static class RSSNewsDbHelper extends NewsProvider.NewsDbHelper {
-
-		private static final String LOG_TAG = RSSNewsDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link RSSNewsDbHelper} implementations in same app.
-		 */
-		static final String DB_NAME = "rss.db";
-
-		/**
-		 * Override if multiple {@link RSSNewsDbHelper} implementations in same app.
-		 */
-		static final String PREF_KEY_AGENCY_LAST_UPDATE_MS = "pRSSNewsLastUpdate";
-
-		/**
-		 * Override if multiple {@link RSSNewsDbHelper} implementations in same app.
-		 */
-		static final String PREF_KEY_AGENCY_LAST_UPDATE_LANG = "pRSSNewsLastUpdateLang";
-
-		static final String T_RSS_NEWS = NewsProvider.NewsDbHelper.T_NEWS;
-
-		private static final String T_RSS_NEWS_SQL_CREATE = NewsProvider.NewsDbHelper.getSqlCreateBuilder(T_RSS_NEWS).build();
-
-		private static final String T_RSS_NEWS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_RSS_NEWS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link RSSNewsDbHelper} in same app.
-		 */
-		public static int getDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.rss_db_version);
-				dbVersion++; // add news articles images URLs do DB -> FORCE DB update
-			}
-			return dbVersion;
-		}
-
-		@NonNull
-		private final SharedPreferences storage;
-
-		RSSNewsDbHelper(@NonNull Context context, @NonNull SharedPreferences storage) {
-			this(context, DB_NAME, getDbVersion(context), storage);
-		}
-
-		RSSNewsDbHelper(@NonNull Context context, String dbName, int dbVersion, @NonNull SharedPreferences storage) {
-			super(context, dbName, dbVersion);
-			this.storage = storage;
-		}
-
-		@NonNull
-		@Override
-		public String getDbName() {
-			return DB_NAME;
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_RSS_NEWS_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_RSS_NEWS_SQL_CREATE);
-			final SharedPreferences.Editor editStorage = storage.edit();
-			editStorage.remove(PREF_KEY_AGENCY_LAST_UPDATE_MS);
-			editStorage.remove(PREF_KEY_AGENCY_LAST_UPDATE_LANG);
-			editStorage.apply();
 		}
 	}
 }

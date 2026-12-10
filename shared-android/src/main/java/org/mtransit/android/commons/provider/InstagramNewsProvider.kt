@@ -2,24 +2,20 @@ package org.mtransit.android.commons.provider
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.SharedPreferences
-import android.content.UriMatcher
-import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
-import androidx.annotation.IntegerRes
-import androidx.annotation.StringRes
 import androidx.core.content.ContentProviderCompat
-import androidx.core.content.edit
 import androidx.core.text.toHtml
 import androidx.core.text.toSpanned
 import com.google.gson.annotations.SerializedName
-import org.mtransit.android.commons.ColorUtils
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import org.mtransit.android.commons.Constants
 import org.mtransit.android.commons.HtmlUtils
+import org.mtransit.android.commons.KeysIds
 import org.mtransit.android.commons.LocaleUtils
 import org.mtransit.android.commons.MTLogK
 import org.mtransit.android.commons.NetworkUtils
-import org.mtransit.android.commons.PreferenceUtils
 import org.mtransit.android.commons.R
 import org.mtransit.android.commons.SqlUtils
 import org.mtransit.android.commons.StringUtils
@@ -30,8 +26,15 @@ import org.mtransit.android.commons.data.News
 import org.mtransit.android.commons.provider.InstagramNewsProvider.InstagramApi.JEdgeOwnerToTimelineMediaNode
 import org.mtransit.android.commons.provider.InstagramNewsProvider.InstagramApi.JProfileUser
 import org.mtransit.android.commons.provider.agency.AgencyUtils
-import org.mtransit.android.commons.provider.news.NewsProvider
+import org.mtransit.android.commons.provider.common.ProviderConfig
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType
+import org.mtransit.android.commons.provider.common.sharedJson
+import org.mtransit.android.commons.provider.news.ConfigurableNewsProvider
 import org.mtransit.android.commons.provider.news.NewsProviderContract
+import org.mtransit.android.commons.provider.news.instagram.InstagramNewsConfig
+import org.mtransit.android.commons.provider.news.instagram.InstagramNewsConfig.Companion.fromResources
+import org.mtransit.android.commons.provider.news.instagram.InstagramNewsDbHelper
+import org.mtransit.android.commons.provider.news.instagram.InstagramStorage
 import retrofit2.Call
 import retrofit2.create
 import retrofit2.http.GET
@@ -42,20 +45,10 @@ import java.util.concurrent.TimeUnit
 
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
-class InstagramNewsProvider : NewsProvider() {
+class InstagramNewsProvider : ConfigurableNewsProvider() {
 
     companion object {
         private val LOG_TAG: String = InstagramNewsProvider::class.java.simpleName
-
-        /**
-         * Override if multiple [InstagramNewsProvider] implementations in same app.
-         */
-        private const val PREF_KEY_AGENCY_LAST_UPDATE_MS = InstagramNewsDbHelper.PREF_KEY_AGENCY_LAST_UPDATE_MS
-
-        /**
-         * Override if multiple [InstagramNewsProvider] implementations in same app.
-         */
-        private const val PREF_KEY_AGENCY_LAST_UPDATE_LANG = InstagramNewsDbHelper.PREF_KEY_AGENCY_LAST_UPDATE_LANG
 
         private const val MENTION_AND_SCREEN_NAME = "@%s"
 
@@ -74,75 +67,25 @@ class InstagramNewsProvider : NewsProvider() {
         }
     }
 
-    private val _uriMatcher: UriMatcher by lazy {
-        getNewUriMatcher(_authority)
-    }
-
     private val _authority: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.instagram_authority
-        )
+        importedProviderConfig?.authority
+            ?: ContentProviderCompat.requireContext(this).getString(R.string.instagram_authority)
     }
 
     private val _authorityUri: Uri by lazy {
         UriUtils.newContentUri(_authority)
     }
 
-    private val _color: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.instagram_color
-        )
+    // legacy credentials (not used by current API client): exported encoded only
+    private val consumerKey: String by lazy {
+        ContentProviderCompat.requireContext(this).getString(R.string.instagram_consumer_key)
     }
 
-    private val _userNames: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.instagram_user_names
-        ).toList()
+    private val consumerSecret: String by lazy {
+        ContentProviderCompat.requireContext(this).getString(R.string.instagram_consumer_secret)
     }
 
-    private val _userNamesLang: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.instagram_user_names_lang
-        ).toList()
-    }
-
-    private val _userNamesColors: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.instagram_user_names_colors
-        ).toList()
-    }
-
-    private val _targetAuthority: String by lazy {
-        ContentProviderCompat.requireContext(this).getString(
-            R.string.instagram_target_for_poi_authority
-        )
-    }
-
-    private val _userNamesTarget: List<String> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.instagram_user_names_target
-        ).toList()
-    }
-
-    private val _userNamesSeverity: List<Int> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getIntArray(
-            R.array.instagram_user_names_severity
-        ).toList()
-    }
-
-    @get:IntegerRes
-    private val _userNamesSeverityDefaultResId: Int get() = R.integer.news_provider_severity_info_agency
-
-    private val _userNamesNoteworthy: List<Long> by lazy {
-        ContentProviderCompat.requireContext(this).resources.getStringArray(
-            R.array.instagram_user_names_noteworthy
-        ).toList().map { it.toLong() }
-    }
-
-    @get:StringRes
-    private val _userNamesNoteworthyDefaultResId: Int get() = R.string.news_provider_noteworthy_info
-
-    private val _languages: List<String> by lazy {
+    private val languages: List<String> by lazy {
         listOf<String>(
             if (LocaleUtils.isFR()) Locale.FRENCH.language else Locale.ENGLISH.language,
             LocaleUtils.UNKNOWN
@@ -151,47 +94,67 @@ class InstagramNewsProvider : NewsProvider() {
 
     override fun getLogTag() = LOG_TAG
 
-    override val URI_MATCHER: UriMatcher get() = _uriMatcher
+    @ProviderType
+    override val type = ProviderConfig.TYPE_INSTAGRAM
 
-    private var _dbHelper: InstagramNewsDbHelper? = null
-    private var _currentDbVersion: Int = -1
+    @Volatile
+    private var instagramConfig: InstagramNewsConfig? = null
 
-    private fun getDBHelper(context: Context): InstagramNewsDbHelper {
-        when (val currentDbHelper: InstagramNewsDbHelper? = _dbHelper) {
-            null -> { // initialize
-                val newDbHelper = getNewDbHelper(context)
-                _dbHelper = newDbHelper
-                _currentDbVersion = currentDbVersion
-                return newDbHelper
-            }
-
-            else -> {
-                return try {
-                    if (_currentDbVersion == currentDbVersion) {
-                        _dbHelper?.close()
-                        _dbHelper = null
-                        getDBHelper(context)
-                    } else {
-                        currentDbHelper
-                    }
-                } catch (e: Exception) { // fail if locked, will try again later
-                    MTLogK.w(this, "Can't check DB version!", e)
-                    currentDbHelper
-                }
-            }
-        }
+    override fun configureNewsConfig(config: ProviderConfig) {
+        instagramConfig = sharedJson.decodeFromJsonElement<InstagramNewsConfig>(config.params)
     }
 
-    /**
-     * Override if multiple [InstagramNewsDbHelper] implementations in same app.
-     */
-    override fun getCurrentDbVersion() = _currentDbVersion
+    private fun getConfig(): InstagramNewsConfig {
+        this.instagramConfig?.let { return it }
+        val newConfig = requireContextCompat().fromResources()
+        this.instagramConfig = newConfig
+        return newConfig
+    }
 
-    override fun getNewDbHelper(context: Context) =
-        InstagramNewsDbHelper(context.applicationContext, getStorage(context))
+    private var targetAuthority: String? = null
 
-    // override
-    fun getDBHelper() = getDBHelper(ContentProviderCompat.requireContext(this))
+    private fun getTargetAuthority(context: Context) =
+        targetAuthority ?: context.resources.getString(R.string.instagram_target_for_poi_authority).also { targetAuthority = it }
+
+    fun getDefaultTargetAuthority(context: Context, importedProviderConfig: ProviderConfig? = null) =
+        (
+            importedProviderConfig?.targetAuthorityFor(ProviderConfig.CAPABILITY_NEWS)
+                ?: getTargetAuthority(context)
+            ).takeIf { it.isNotBlank() }
+            ?: AgencyUtils.getAgencyAuthority(context)
+            ?: "".takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
+
+    override fun getProviderConfig(): ProviderConfig {
+        importedProviderConfig?.let { return it }
+        val config = getConfig()
+        val targetAuthority = getDefaultTargetAuthority(requireContextCompat())
+            ?: error("Missing target authority for Instagram news provider!")
+        val context = requireContextCompat()
+        return ProviderConfig.create(
+            type = ProviderConfig.TYPE_INSTAGRAM,
+            capabilities = setOf(ProviderConfig.CAPABILITY_NEWS),
+            authority = context.getString(R.string.instagram_authority),
+            targetAuthority = targetAuthority,
+            params = sharedJson.encodeToJsonElement(config).jsonObject,
+            secrets = mapOf(
+                KeysIds.INSTAGRAM_CONSUMER_KEY to consumerKey,
+                KeysIds.INSTAGRAM_CONSUMER_SECRET to consumerSecret,
+            ),
+        )
+    }
+
+    override fun closeConfiguredRuntime() {
+        super.closeConfiguredRuntime()
+        storage = null
+    }
+
+    override fun getCurrentDbVersion() = InstagramNewsDbHelper.getInstagramDbVersion(requireContextCompat())
+
+    override fun getNewDbHelper(context: Context) = InstagramNewsDbHelper(
+        context.applicationContext,
+        getStorage(context),
+        dbNamePrefix = importedProviderConfig?.authorityStoragePrefix,
+    )
 
     override fun purgeUselessCachedNews(): Boolean {
         return purgeUselessCachedNews(this)
@@ -233,15 +196,18 @@ class InstagramNewsProvider : NewsProvider() {
     }
 
     @Volatile
-    private var _storage: SharedPreferences? = null
+    private var storage: InstagramStorage? = null
 
-    private fun getStorage(context: Context) = _storage ?: synchronized(this) {
-        _storage ?: PreferenceUtils.getPrefLcl(context.applicationContext).also { _storage = it }
+    private fun getStorage(context: Context) = storage ?: synchronized(this) {
+        storage ?: InstagramStorage(
+            context.applicationContext,
+            prefix = importedProviderConfig?.authorityStoragePrefix,
+        ).also { storage = it }
     }
 
     private fun updateAgencyNewsDataIfRequired(context: Context, inFocus: Boolean) {
-        val lastUpdateInMs = getStorage(context).getLong(PREF_KEY_AGENCY_LAST_UPDATE_MS, 0L)
-        val lastUpdateLang = getStorage(context).getString(PREF_KEY_AGENCY_LAST_UPDATE_LANG, EMPTY)
+        val lastUpdateInMs = getStorage(context).getLastUpdateMs(0L)
+        val lastUpdateLang = getStorage(context).getLastUpdateLang(EMPTY)
         val minUpdateMs = newsMaxValidityInMs.coerceAtMost(getNewsValidityInMs(inFocus))
         val nowInMs = TimeUtils.currentTimeMillis()
         if (lastUpdateInMs + minUpdateMs > nowInMs && LocaleUtils.getDefaultLanguage() == lastUpdateLang) {
@@ -256,8 +222,8 @@ class InstagramNewsProvider : NewsProvider() {
         lastLastUpdateInMs: Long,
         inFocus: Boolean
     ) {
-        val lastUpdateInMs = getStorage(context).getLong(PREF_KEY_AGENCY_LAST_UPDATE_MS, 0L)
-        val lastUpdateLang = getStorage(context).getString(PREF_KEY_AGENCY_LAST_UPDATE_LANG, EMPTY)
+        val lastUpdateInMs = getStorage(context).getLastUpdateMs(0L)
+        val lastUpdateLang = getStorage(context).getLastUpdateLang(EMPTY)
         if (lastUpdateInMs > lastLastUpdateInMs // IF new more recent last update DO
             && LocaleUtils.getDefaultLanguage() == lastUpdateLang
         ) {
@@ -291,10 +257,7 @@ class InstagramNewsProvider : NewsProvider() {
                 deleteAllAgencyNewsData()
             }
             cacheNews(newNews)
-            getStorage(context).edit {
-                putLong(PREF_KEY_AGENCY_LAST_UPDATE_MS, nowInMs)
-                putString(PREF_KEY_AGENCY_LAST_UPDATE_LANG, LocaleUtils.getDefaultLanguage())
-            }
+            getStorage(context).saveLastUpdate(nowInMs, LocaleUtils.getDefaultLanguage())
         } // else keep whatever we have until max validity reached
     }
 
@@ -308,9 +271,11 @@ class InstagramNewsProvider : NewsProvider() {
             val newNews = ArrayList<News>()
             val maxValidityInMs = newsMaxValidityInMs
             val authority = _authority
-            for ((i, userName) in _userNames.withIndex()) {
+            val config = getConfig()
+            for ((i, userName) in config.userNames.withIndex()) {
                 loadUserTimeline(
                     context,
+                    config,
                     getInstagramApi(context),
                     newNews,
                     maxValidityInMs,
@@ -332,6 +297,7 @@ class InstagramNewsProvider : NewsProvider() {
 
     private fun loadUserTimeline(
         context: Context,
+        config: InstagramNewsConfig,
         instagramApi: InstagramApi,
         newNews: MutableList<News>,
         maxValidityInMs: Long,
@@ -339,7 +305,7 @@ class InstagramNewsProvider : NewsProvider() {
         i: Int,
         username: String
     ) {
-        val userLang = _userNamesLang.getOrNull(i) ?: LocaleUtils.UNKNOWN
+        val userLang = config.getFeedsLangOrDefault(i)
         if (LocaleUtils.MULTIPLE != userLang
             && LocaleUtils.UNKNOWN != userLang
             && LocaleUtils.getDefaultLanguage() != userLang
@@ -350,18 +316,13 @@ class InstagramNewsProvider : NewsProvider() {
         val newLastUpdateInMs = TimeUtils.currentTimeMillis()
         MTLogK.i(this, "Loading '@$username' posts from '$BASE_HOST'...")
         val response = instagramApi.userProfile(username).execute()
-        val targetUUID = _userNamesTarget.getOrNull(i)?.takeIf { it.isNotBlank() }
-            ?: _targetAuthority.takeIf { it.isNotBlank() }
-            ?: AgencyUtils.getAgencyAuthority(context)
-            ?: EMPTY.takeIf { context.packageName == Constants.MAIN_APP_PACKAGE_NAME } // target all allowed for main app
+        val targetUUID = config.getTargetOrDefault(i, getDefaultTarget = { getDefaultTargetAuthority(context, importedProviderConfig) })
             ?: run {
                 MTLogK.w(this, "SKIP loading '$username': no target UUID!")
                 return
             }
-        val severity = _userNamesSeverity.getOrNull(i)
-            ?: context.resources.getInteger(_userNamesSeverityDefaultResId)
-        val noteworthyInMs = _userNamesNoteworthy.getOrNull(i)
-            ?: context.resources.getString(_userNamesNoteworthyDefaultResId).toLong()
+        val severity = config.getFeedsSeverity(i)
+        val noteworthyInMs = config.getFeedsNoteworthy(i)
         var loadedNewsCount = 0
         if (!response.isSuccessful) {
             throw IOException("ERROR while loading '@$username': HTTP Response Code ${response.code()} (Message: ${response.message()})")
@@ -369,13 +330,7 @@ class InstagramNewsProvider : NewsProvider() {
         val responseBody = response.body()
         val user = responseBody?.graphQL?.user
         val timelineMediaEdges = user?.edgeOwnerToTimelineMedia?.edges
-        val userColor = _userNamesColors.getOrNull(i)
-            ?: _color.takeIf { it.isNotBlank() }
-            ?: AgencyUtils.getAgencyColor(context)
-            ?: ColorUtils.BLACK
-                .also {
-                    MTLogK.w(this, "No color found for '$username'! (used fallback)")
-                }
+        val userColor = config.getFeedsColors(i)
         timelineMediaEdges
             ?.mapNotNull { it?.node }
             ?.forEach { timelineMedia ->
@@ -605,75 +560,5 @@ class InstagramNewsProvider : NewsProvider() {
         )
     }
 
-    override val newsLanguages: Collection<String> get() = _languages
-
-    class InstagramNewsDbHelper(
-        val context: Context,
-        val storage: SharedPreferences,
-        dbName: String = DB_NAME,
-        dbVersion: Int = getDbVersion(context)
-    ) : NewsDbHelper(context, dbName, dbVersion) {
-
-        companion object {
-            private val LOG_TAG: String = InstagramNewsDbHelper::class.java.simpleName
-
-            /**
-             * Override if multiple [InstagramNewsDbHelper] implementations in same app.
-             */
-            private const val DB_NAME = "news_instagram.db"
-
-            /**
-             * Override if multiple [InstagramNewsDbHelper] implementations in same app.
-             */
-            const val PREF_KEY_AGENCY_LAST_UPDATE_MS = "pInstagramNewsLastUpdate"
-
-            /**
-             * Override if multiple [InstagramNewsDbHelper] implementations in same app.
-             */
-            const val PREF_KEY_AGENCY_LAST_UPDATE_LANG = "pInstagramNewsLastUpdateLang"
-
-            private const val T_INSTAGRAM_NEWS = T_NEWS
-
-            private val T_INSTAGRAM_NEWS_SQL_CREATE = getSqlCreateBuilder(T_INSTAGRAM_NEWS).build()
-
-            private val T_INSTAGRAM_NEWS_SQL_DROP =
-                SqlUtils.getSQLDropIfExistsQuery(T_INSTAGRAM_NEWS)
-
-            private var dbVersion = -1
-
-            /**
-             * Override if multiple [InstagramNewsDbHelper] in same app.
-             */
-            fun getDbVersion(context: Context): Int {
-                if (dbVersion < 0) {
-                    dbVersion = context.resources.getInteger(R.integer.instagram_db_version)
-                    dbVersion++ // add news articles images URLs do DB -> FORCE DB update
-                }
-                return dbVersion
-            }
-        }
-
-        override fun getLogTag() = LOG_TAG
-
-        override fun getDbName(): String {
-            return DB_NAME
-        }
-
-        override fun onCreateMT(db: SQLiteDatabase) {
-            initAllDbTables(db)
-        }
-
-        override fun onUpgradeMT(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            db.execSQL(T_INSTAGRAM_NEWS_SQL_DROP)
-            initAllDbTables(db)
-        }
-
-        private fun initAllDbTables(db: SQLiteDatabase) {
-            db.execSQL(T_INSTAGRAM_NEWS_SQL_CREATE)
-            storage.edit {
-                remove(PREF_KEY_AGENCY_LAST_UPDATE_MS)
-                remove(PREF_KEY_AGENCY_LAST_UPDATE_LANG)
-            }
-        }
-    }
+    override val newsLanguages: Collection<String> get() = languages
 }

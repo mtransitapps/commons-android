@@ -2,6 +2,7 @@ package org.mtransit.android.commons.provider;
 
 import static org.mtransit.android.commons.data.ServiceUpdateKtxKt.makeServiceUpdateNone;
 import static org.mtransit.android.commons.data.ServiceUpdateKtxKt.makeServiceUpdateNoneList;
+import static org.mtransit.android.commons.provider.ca.info.stm.StmInfoApiConfig.validateProviderConfig;
 import static org.mtransit.commons.RegexUtils.DIGIT_CAR;
 import static org.mtransit.commons.RegexUtils.END;
 import static org.mtransit.commons.RegexUtils.except;
@@ -23,6 +24,7 @@ import androidx.annotation.Discouraged;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.google.android.gms.security.ProviderInstaller;
 
@@ -50,12 +52,17 @@ import org.mtransit.android.commons.data.ServiceUpdate;
 import org.mtransit.android.commons.data.ServiceUpdateKtxKt;
 import org.mtransit.android.commons.data.ServiceUpdates;
 import org.mtransit.android.commons.data.Stop;
+import org.mtransit.android.commons.provider.ca.info.stm.StmInfoApiConfig;
+import org.mtransit.android.commons.provider.ca.info.stm.StmInfoApiDbHelper;
 import org.mtransit.android.commons.provider.ca.info.stm.StmInfoServiceUpdateProvider;
+import org.mtransit.android.commons.provider.ca.info.stm.StmInfoServiceUpdateStorage;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
-import org.mtransit.android.commons.provider.gtfs.GTFSRDSProvider;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateCleaner;
-import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateDbHelper;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProvider;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderContract;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderExtKt;
@@ -63,6 +70,7 @@ import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
 import org.mtransit.commons.Cleaner;
 import org.mtransit.commons.CollectionUtils;
+import org.mtransit.commons.FeatureFlags;
 import org.mtransit.commons.SourceUtils;
 
 import java.net.HttpURLConnection;
@@ -90,6 +98,7 @@ import okhttp3.Response;
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint({"Registered", "DiscouragedApi"})
 public class StmInfoApiProvider extends MTContentProvider implements
+		ConfigurableProvider,
 		StatusProviderContract, // @Discouraged(message = "Using GTFS-RT Trip Updates instead")
 		ServiceUpdateProviderContract, // using StmInfoServiceUpdateProvider #USE_NEW_API
 		ProviderInstaller.ProviderInstallListener {
@@ -115,28 +124,124 @@ public class StmInfoApiProvider extends MTContentProvider implements
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_SERVICE_UPDATE)) {
+			ServiceUpdateProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
+		}
+		return URI_MATCHER;
+	}
+
+	@ProviderType
+	@Override
+	public @NonNull String getType() {
+		return ProviderConfig.TYPE_STM_INFO_API;
+	}
+
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@VisibleForTesting
+	@Nullable
+	protected volatile StmInfoApiConfig config = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		validateProviderConfig(this.importedProviderConfig, config);
+		this.config = StmInfoApiConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	/**
+	 * @return imported config (main app runtime) or config loaded once from resources (module app)
+	 */
+	@NonNull
+	public StmInfoApiConfig getConfig() {
+		StmInfoApiConfig config = this.config;
+		if (config == null) {
+			config = StmInfoApiConfig.fromResources(requireContextCompat());
+			this.config = config;
+		}
+		return config;
+	}
+
+	/**
+	 * @return imported config (main app runtime) or NULL (module app)
+	 */
+	@Nullable
+	public StmInfoApiConfig getImportedConfig() {
+		return this.importedProviderConfig == null ? null : this.config;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return StmInfoApiConfig.toProviderConfig(
+				getConfig(),
+				getAuthority(),
+				context.getResources().getString(R.string.stm_info_api_for_poi_authority),
+				context.getResources().getBoolean(R.bool.stm_info_api_status_provider),
+				context.getResources().getString(R.string.stm_info_api_status_for_poi_authority),
+				context.getResources().getBoolean(R.bool.stm_info_api_service_update_provider),
+				context.getResources().getString(R.string.stm_info_api_service_update_for_poi_authority),
+				getURL_HEADER_VALUES(context),
+				getSERVICE_UPDATES_URL_CACHED(context)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final StmInfoApiDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+		this.storage = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.stm_info_api_authority);
 		}
@@ -144,31 +249,17 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
 		return authorityUri;
-	}
-
-	@Nullable
-	private static String rdsAgencyId = null;
-
-	/**
-	 * Override if multiple {@link GTFSRDSProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getRDS_AGENCY_ID(@NonNull Context context) {
-		if (rdsAgencyId == null) {
-			rdsAgencyId = context.getResources().getString(R.string.gtfs_rts_agency_id); // do not change to avoid breaking compat w/ old modules
-		}
-		return rdsAgencyId;
 	}
 
 	@Discouraged(message = "Using GTFS-RT Trip Updates instead")
@@ -197,8 +288,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 				|| rds.getRoute().getShortName().isEmpty()) {
 			return null;
 		}
-		final Context context = requireContextCompat();
-		final POIStatus cachedStatus = StatusProvider.getCachedStatusS(this, getStopStatusTargetUUID(context, rds));
+		final POIStatus cachedStatus = StatusProvider.getCachedStatusS(this, getStopStatusTargetUUID(rds));
 		if (cachedStatus != null) {
 			cachedStatus.setTargetUUID(rds.getUUID()); // target RDS UUID instead of custom tag
 			if (rds.isNoPickup()) {
@@ -238,13 +328,13 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	@NonNull
 	private ServiceUpdates getCachedServiceUpdates(@NonNull Context context, @NonNull RouteDirectionStop rds) {
 		if (STORE_EMPTY_SERVICE_MESSAGE) {
-			final ServiceUpdates stopOnlyUpdates = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, getStopServiceUpdateTargetUUID(context, rds));
+			final ServiceUpdates stopOnlyUpdates = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, getStopServiceUpdateTargetUUID(rds));
 			if (stopOnlyUpdates == null || stopOnlyUpdates.isEmpty()) {
 				return new ServiceUpdates(); // need to get NEW service update from WWW for this STOP
 			}
 		}
 		final ServiceUpdates cachedServiceUpdates = new ServiceUpdates();
-		final Map<String, String> targetUUIDs = getProviderTargetUUIDs(context, rds);
+		final Map<String, String> targetUUIDs = getProviderTargetUUIDs(rds);
 		CollectionUtils.addAllN(cachedServiceUpdates, ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, targetUUIDs.keySet()));
 		enhanceRDServiceUpdatesForStop(context, cachedServiceUpdates, targetUUIDs, rds.getStop(), rds.getUUID());
 		// if (org.mtransit.android.commons.Constants.DEBUG) {
@@ -260,7 +350,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	@NonNull
 	private ServiceUpdates getCachedServiceUpdates(@NonNull Context context, @NonNull RouteDirection rd) {
 		final ServiceUpdates cachedServiceUpdates = new ServiceUpdates();
-		final Map<String, String> targetUUIDs = getProviderTargetUUIDs(context, rd);
+		final Map<String, String> targetUUIDs = getProviderTargetUUIDs(rd);
 		final ServiceUpdates routeCachedServiceUpdatesS = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, targetUUIDs.keySet());
 		if (routeCachedServiceUpdatesS != null) {
 			cachedServiceUpdates.addAll(routeCachedServiceUpdatesS);
@@ -404,14 +494,14 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private static String getAgencyTag(@NonNull Context context) {
-		return getRDS_AGENCY_ID(context);
+	private String getAgencyTag() {
+		return getConfig().getAgencyId();
 	}
 
 	@Discouraged(message = "Using GTFS-RT Trip Updates instead")
-	private static String getStopStatusTargetUUID(@NonNull Context context, @NonNull RouteDirectionStop rds) {
+	private String getStopStatusTargetUUID(@NonNull RouteDirectionStop rds) {
 		return getStopStatusTargetUUID(
-				getAgencyTag(context),
+				getAgencyTag(),
 				rds.getRoute().getShortName(),
 				rds.getDirection().getHeadsignValue(),
 				rds.getStop().getCode()
@@ -429,16 +519,16 @@ public class StmInfoApiProvider extends MTContentProvider implements
 
 	@Discouraged(message = "Using StmInfoServiceUpdateProvider instead")
 	@NonNull
-	private Map<String, String> getProviderTargetUUIDs(@NonNull Context context, @NonNull RouteDirection rd) {
+	private Map<String, String> getProviderTargetUUIDs(@NonNull RouteDirection rd) {
 		final HashMap<String, String> targetUUIDs = new HashMap<>();
-		targetUUIDs.put(getRouteDirectionServiceUpdateTargetUUID(context, rd.getRoute(), rd.getDirection()), rd.getUUID());
+		targetUUIDs.put(getRouteDirectionServiceUpdateTargetUUID(rd.getRoute(), rd.getDirection()), rd.getUUID());
 		return targetUUIDs;
 	}
 
 	@Discouraged(message = "Using StmInfoServiceUpdateProvider instead")
-	private String getRouteDirectionServiceUpdateTargetUUID(@NonNull Context context, @NonNull Route route, @NonNull Direction direction) {
+	private String getRouteDirectionServiceUpdateTargetUUID(@NonNull Route route, @NonNull Direction direction) {
 		return getRouteDirectionServiceUpdateTargetUUID(
-				getAgencyTag(context),
+				getAgencyTag(),
 				route.getShortName(),
 				direction.getHeadsignValue()
 		);
@@ -456,17 +546,17 @@ public class StmInfoApiProvider extends MTContentProvider implements
 
 	@Discouraged(message = "Using StmInfoServiceUpdateProvider instead")
 	@NonNull
-	private Map<String, String> getProviderTargetUUIDs(@NonNull Context context, @NonNull RouteDirectionStop rds) {
+	private Map<String, String> getProviderTargetUUIDs(@NonNull RouteDirectionStop rds) {
 		final HashMap<String, String> targetUUIDs = new HashMap<>();
-		targetUUIDs.put(getRouteDirectionServiceUpdateTargetUUID(context, rds.getRoute(), rds.getDirection()), rds.getRouteDirectionUUID());
-		targetUUIDs.put(getStopServiceUpdateTargetUUID(context, rds), rds.getUUID());
+		targetUUIDs.put(getRouteDirectionServiceUpdateTargetUUID(rds.getRoute(), rds.getDirection()), rds.getRouteDirectionUUID());
+		targetUUIDs.put(getStopServiceUpdateTargetUUID(rds), rds.getUUID());
 		return targetUUIDs;
 	}
 
 	@Discouraged(message = "Using StmInfoServiceUpdateProvider instead")
-	private String getStopServiceUpdateTargetUUID(@NonNull Context context, @NonNull RouteDirectionStop rds) {
+	private String getStopServiceUpdateTargetUUID(@NonNull RouteDirectionStop rds) {
 		return getStopServiceUpdateTargetUUID(
-				getAgencyTag(context),
+				getAgencyTag(),
 				rds.getRoute().getShortName(),
 				rds.getDirection().getHeadsignValue(),
 				rds.getStop().getCode()
@@ -599,6 +689,33 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	}
 
 	@Nullable
+	private volatile StmInfoServiceUpdateStorage storage = null;
+
+	@NonNull
+	public StmInfoServiceUpdateStorage getStorage(@NonNull Context context) {
+		StmInfoServiceUpdateStorage storage = this.storage;
+		if (storage == null) {
+			synchronized (this) {
+				storage = this.storage;
+				if (storage == null) {
+					final ProviderConfig imported = this.importedProviderConfig;
+					storage = new StmInfoServiceUpdateStorage(context.getApplicationContext(), imported == null ? null : imported.getAuthorityStoragePrefix());
+					this.storage = storage;
+				}
+			}
+		}
+		return storage;
+	}
+
+	@NonNull
+	private final Object serviceUpdateLock = new Object();
+
+	@NonNull
+	public Object getServiceUpdateLock() {
+		return this.serviceUpdateLock;
+	}
+
+	@Nullable
 	private volatile OkHttpClient okHttpClient = null;
 
 	@NonNull
@@ -621,24 +738,15 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	private static final String WEST = "W";
 	private static final String WEST_FR = "O";
 
-	private static final String REAL_TIME_URL_PART_1_BEFORE_LANG = "https://api.stm.info/pub/i3/v1c/api/";
-	private static final String REAL_TIME_URL_PART_2_BEFORE_ROUTE_SHORT_NAME = "/lines/";
-	private static final String REAL_TIME_URL_PART_3_BEFORE_STOP_CODE = "/stops/";
-	private static final String REAL_TIME_URL_PART_4_BEFORE_DIRECTION = "/arrivals?direction=";
-	private static final String REAL_TIME_URL_PART_5_BEFORE_LIMIT = "&wheelchair=0&web_mips=1&limit=";
-
 	@NonNull
-	private static String getRealTimeStatusUrlString(@NonNull RouteDirectionStop rds, @NonNull String language) {
-		return REAL_TIME_URL_PART_1_BEFORE_LANG + //
-				language + //
-				REAL_TIME_URL_PART_2_BEFORE_ROUTE_SHORT_NAME + //
-				rds.getRoute().getShortName() + //
-				REAL_TIME_URL_PART_3_BEFORE_STOP_CODE + //
-				rds.getStop().getCode() + //
-				REAL_TIME_URL_PART_4_BEFORE_DIRECTION + //
-				getApiDirection(rds.getDirection()) + //
-				REAL_TIME_URL_PART_5_BEFORE_LIMIT + //
-				20;
+	private String getRealTimeStatusUrlString(@NonNull RouteDirectionStop rds, @NonNull String language) {
+		return String.format(
+				getConfig().getStatusUrl(),
+				language,
+				rds.getRoute().getShortName(),
+				rds.getStop().getCode(),
+				getApiDirection(rds.getDirection())
+		);
 	}
 
 	private static final Map<String, String> DIRECTION_HEADSIGN_TO_STM_API_DIRECTION;
@@ -682,14 +790,14 @@ public class StmInfoApiProvider extends MTContentProvider implements
 		synchronizedLock.putIfAbsent(uuid, uuid);
 		synchronized (CollectionUtils.getOrDefault(synchronizedLock, uuid, uuid)) {
 			if (hasStatusFilter || !STORE_EMPTY_SERVICE_MESSAGE) { // IF it is loading status OR empty service update not stored
-				final POIStatus cachedStopStatus = StatusProvider.getCachedStatusS(this, getStopStatusTargetUUID(context, rds));
+				final POIStatus cachedStopStatus = StatusProvider.getCachedStatusS(this, getStopStatusTargetUUID(rds));
 				if (cachedStopStatus != null) { // DO check status update
 					MTLog.d(this, "loadRealTimeStatusFromWWW() > SKIP (status already in cache for %s)", uuid);
 					return;
 				}
 			}
 			if (hasServiceUpdateFilter && STORE_EMPTY_SERVICE_MESSAGE) { // IF loading service update AND storing empty service update
-				final ServiceUpdates cachedStopServiceUpdates = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, getStopServiceUpdateTargetUUID(context, rds));
+				final ServiceUpdates cachedStopServiceUpdates = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, getStopServiceUpdateTargetUUID(rds));
 				if (cachedStopServiceUpdates != null && !cachedStopServiceUpdates.isEmpty()) { // DO check service update
 					MTLog.d(this, "loadRealTimeStatusFromWWW() > SKIP (service update already in cache for %s)", uuid);
 					return;
@@ -705,7 +813,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 			final String language = LocaleUtils.isFR() ? Locale.FRENCH.getLanguage() : Locale.ENGLISH.getLanguage();
 			final String urlString = getRealTimeStatusUrlString(rds, language);
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			final String sourceLabel = SourceUtils.getSourceLabel(REAL_TIME_URL_PART_1_BEFORE_LANG);
+			final String sourceLabel = SourceUtils.getSourceLabel(getConfig().getStatusUrl());
 			final Request urlRequest = new Request.Builder()
 					.url(urlString)
 					.addHeader(ACCEPT, APPLICATION_JSON)
@@ -725,7 +833,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 							sourceLabel,
 							newLastUpdateInMs
 					);
-					StatusProvider.deleteCachedStatus(this, Collections.singleton(getStopStatusTargetUUID(context, rds)));
+					StatusProvider.deleteCachedStatus(this, Collections.singleton(getStopStatusTargetUUID(rds)));
 					if (statuses != null) {
 						for (POIStatus status : statuses) {
 							StatusProvider.cacheStatusS(this, status);
@@ -790,8 +898,8 @@ public class StmInfoApiProvider extends MTContentProvider implements
 		try {
 			final long maxValidityInMs = getServiceUpdateMaxValidityInMs();
 			final ServiceUpdates serviceUpdates = new ServiceUpdates();
-			final String rdTargetUUID = getRouteDirectionServiceUpdateTargetUUID(context, rds.getRoute(), rds.getDirection());
-			final String rdsTargetUUID = getStopServiceUpdateTargetUUID(context, rds);
+			final String rdTargetUUID = getRouteDirectionServiceUpdateTargetUUID(rds.getRoute(), rds.getDirection());
+			final String rdsTargetUUID = getStopServiceUpdateTargetUUID(rds);
 			int rdsServiceUpdateAdded = 0;
 			// ROUTE DIRECTION messages
 			for (JArrivals.JMessages.JMessage jLine : jLines) {
@@ -968,115 +1076,35 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static java.util.List<String> urlHeaderName = null;
+	private java.util.List<String> urlHeaderValue = null;
 
 	/**
 	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
 	 */
 	@NonNull
-	public static java.util.List<String> getURL_HEADER_NAMES(@NonNull Context context) {
-		if (urlHeaderName == null) {
-			urlHeaderName = Arrays.asList(context.getResources().getStringArray(R.array.stm_info_api_url_header_names));
-		}
-		return urlHeaderName;
-	}
-
-	@Nullable
-	private static java.util.List<String> urlHeaderValue = null;
-
-	/**
-	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
-	 */
-	@NonNull
-	public static java.util.List<String> getURL_HEADER_VALUES(@NonNull Context context) {
+	public java.util.List<String> getURL_HEADER_VALUES(@NonNull Context context) {
 		if (urlHeaderValue == null) {
-			urlHeaderValue = Arrays.asList(context.getResources().getStringArray(R.array.stm_info_api_agency_url_header_values));
+			final ProviderConfig imported = this.importedProviderConfig;
+			urlHeaderValue = imported != null ? StmInfoApiConfig.getUrlHeaderValues(imported, getConfig().getUrlHeaderNames().size())
+					: Arrays.asList(context.getResources().getStringArray(R.array.stm_info_api_agency_url_header_values));
 		}
 		return urlHeaderValue;
 	}
 
 	@Nullable
-	private static Boolean statusEnabled = null;
-
-	/**
-	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
-	 */
-	@SuppressWarnings("unused") // used in shell
-	public static boolean getSTATUS_ENABLED(@NonNull Context context) {
-		if (statusEnabled == null) {
-			statusEnabled = context.getResources().getBoolean(R.bool.stm_info_api_status_provider);
-		}
-		return statusEnabled;
-	}
-
-	@Nullable
-	private static Boolean serviceUpdatesEnabled = null;
-
-	/**
-	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
-	 */
-	@SuppressWarnings("unused") // used in shell
-	public static boolean getSERVICE_UPDATES_ENABLED(@NonNull Context context) {
-		if (serviceUpdatesEnabled == null) {
-			serviceUpdatesEnabled = context.getResources().getBoolean(R.bool.stm_info_api_service_update_provider);
-		}
-		return serviceUpdatesEnabled;
-	}
-
-	@Nullable
-	private static String serviceUpdatesUrlCached = null;
+	private String serviceUpdatesUrlCached = null;
 
 	/**
 	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
 	 */
 	@NonNull
-	public static String getSERVICE_UPDATES_URL_CACHED(@NonNull Context context) {
+	public String getSERVICE_UPDATES_URL_CACHED(@NonNull Context context) {
 		if (serviceUpdatesUrlCached == null) {
-			serviceUpdatesUrlCached = context.getResources().getString(R.string.stm_info_api_service_alerts_url_cached);
+			final ProviderConfig imported = this.importedProviderConfig;
+			serviceUpdatesUrlCached = imported != null ? StmInfoApiConfig.getServiceAlertsUrlCached(imported)
+					: context.getResources().getString(R.string.stm_info_api_service_alerts_url_cached);
 		}
 		return serviceUpdatesUrlCached;
-	}
-
-	@Nullable
-	private static java.util.List<String> serviceUpdateDescNoneRegexes = null;
-
-	/**
-	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
-	 */
-	@NonNull
-	public static java.util.List<String> getSERVICE_UPDATE_DESC_NONE_REGEXES(@NonNull Context context) {
-		if (serviceUpdateDescNoneRegexes == null) {
-			serviceUpdateDescNoneRegexes = Arrays.asList(context.getResources().getStringArray(R.array.stm_info_api_service_update_description_severity_none));
-		}
-		return serviceUpdateDescNoneRegexes;
-	}
-
-	@Nullable
-	private static java.util.List<String> serviceUpdateDescInfoRegexes = null;
-
-	/**
-	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
-	 */
-	@NonNull
-	public static java.util.List<String> getSERVICE_UPDATE_DESC_INFO_REGEXES(@NonNull Context context) {
-		if (serviceUpdateDescInfoRegexes == null) {
-			serviceUpdateDescInfoRegexes = Arrays.asList(context.getResources().getStringArray(R.array.stm_info_api_service_update_description_severity_info));
-		}
-		return serviceUpdateDescInfoRegexes;
-	}
-
-	@Nullable
-	private static java.util.List<String> serviceUpdateDescWarningRegexes = null;
-
-	/**
-	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
-	 */
-	@NonNull
-	public static java.util.List<String> getSERVICE_UPDATE_DESC_WARNING_REGEXES(@NonNull Context context) {
-		if (serviceUpdateDescWarningRegexes == null) {
-			serviceUpdateDescWarningRegexes = Arrays.asList(context.getResources().getStringArray(R.array.stm_info_api_service_update_description_severity_warning));
-		}
-		return serviceUpdateDescWarningRegexes;
 	}
 
 	@SuppressWarnings("UnusedReturnValue")
@@ -1343,7 +1371,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 			boolean hasOnRequestedDay = false;
 			final Schedule newSchedule = new Schedule(
 					null,
-					getStopStatusTargetUUID(context, rds),
+					getStopStatusTargetUUID(rds),
 					newLastUpdateInMs,
 					getStatusMaxValidityInMs(),
 					newLastUpdateInMs,
@@ -1407,7 +1435,9 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	@MainThread
 	@Override
 	public boolean onCreateMT() {
-		updateSecurityProviderIfNeeded(getContext()); // cannot call requireContext() in onCreate()
+		if (this.importedProviderConfig == null) { // main app runtime NOT on main thread (& TLS 1.2+ by default on API 24+)
+			updateSecurityProviderIfNeeded(getContext()); // cannot call requireContext() in onCreate()
+		}
 		return true;
 	}
 
@@ -1437,7 +1467,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	@Nullable
 	private StmInfoApiDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
 	private StmInfoApiDbHelper getDBHelper(@NonNull Context context) {
@@ -1462,7 +1492,7 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	 * Override if multiple {@link StmInfoApiProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return StmInfoApiDbHelper.getDbVersion(requireContextCompat());
+		return StmInfoApiDbHelper.getStmInfoApiVersion(requireContextCompat());
 	}
 
 	/**
@@ -1470,7 +1500,9 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	 */
 	@NonNull
 	public StmInfoApiDbHelper getNewDbHelper(@NonNull Context context) {
-		return new StmInfoApiDbHelper(context.getApplicationContext());
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new StmInfoApiDbHelper(context.getApplicationContext(), getStorage(context),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -1511,6 +1543,9 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = ServiceUpdateProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -1525,6 +1560,9 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = ServiceUpdateProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -1553,75 +1591,6 @@ public class StmInfoApiProvider extends MTContentProvider implements
 	public Uri insertMT(@NonNull Uri uri, @Nullable ContentValues values) {
 		MTLog.w(this, "The insert method is not available.");
 		return null;
-	}
-
-	public static class StmInfoApiDbHelper extends MTSQLiteOpenHelper { // stores service updates & statuses
-
-		private static final String LOG_TAG = StmInfoApiDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link StmInfoApiDbHelper} implementations in same app.
-		 */
-		protected static final String DB_NAME = "stm_info_api.db";
-
-		static final String T_STM_INFO_API_SERVICE_UPDATE = ServiceUpdateDbHelper.T_SERVICE_UPDATE;
-
-		private static final String T_STM_INFO_API_SERVICE_UPDATE_SQL_CREATE = ServiceUpdateDbHelper.getSqlCreateBuilder(
-				T_STM_INFO_API_SERVICE_UPDATE).build();
-
-		private static final String T_STM_INFO_API_SERVICE_UPDATE_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_STM_INFO_API_SERVICE_UPDATE);
-
-		static final String T_STM_INFO_API_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_STM_INFO_API_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_STM_INFO_API_STATUS).build();
-
-		private static final String T_STM_INFO_API_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_STM_INFO_API_STATUS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link StmInfoApiDbHelper} in same app.
-		 */
-		public static int getDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.stm_info_api_db_version);
-				dbVersion = ServiceUpdateDbHelper.bumpDBVersion(dbVersion);
-				dbVersion += 1; // "service_update" > brand new stm.info API (GTFS-RT like)
-				dbVersion += 1; // "service_update" > source ID change
-			}
-			return dbVersion;
-		}
-
-		StmInfoApiDbHelper(@NonNull Context context) {
-			super(context, DB_NAME, null, getDbVersion(context));
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_STM_INFO_API_SERVICE_UPDATE_SQL_DROP);
-			db.execSQL(T_STM_INFO_API_STATUS_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		public boolean isDbExist(@NonNull Context context) {
-			return SqlUtils.isDbExist(context, DB_NAME);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_STM_INFO_API_SERVICE_UPDATE_SQL_CREATE);
-			db.execSQL(T_STM_INFO_API_STATUS_SQL_CREATE);
-		}
 	}
 
 	@SuppressWarnings({"unused", "WeakerAccess"})

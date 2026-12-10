@@ -3,5 +3,7 @@
     <!-- HAVE TO BE SET IN MODULE APP -->
     <integer name="rtc_quebec_db_version">22</integer> <!-- default works, incremented in code for SQL DB changes -->
     <string name="rtc_quebec_authority" /> <!-- empty: set in module app (generated) -->
-    <string name="rtc_quebec_service_update_for_poi_authority">@string/poi_agency_authority</string> <!-- default works -->
+    <string name="rtc_quebec_for_poi_authority">@string/poi_agency_authority</string> <!-- default works -->
+    <string name="rtc_quebec_service_update_for_poi_authority">@string/rtc_quebec_for_poi_authority</string> <!-- default works -->
+    <string name="rtc_quebec_status_for_poi_authority">@string/rtc_quebec_for_poi_authority</string> <!-- default works -->
 </resources>
