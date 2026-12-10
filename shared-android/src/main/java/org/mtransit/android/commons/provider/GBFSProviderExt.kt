@@ -158,6 +158,12 @@ internal fun String.makeGBFSUrl(
 
 private val EBIKE_TYPES = setOf(
     "electrical", // fr_toulouse_velo_bike
+    "electric",
+    "electric_bike",
+    "ebike",
+    "e-bike",
+    "booster",
+    "pedelec"
 )
 
 fun GBFSProvider.JStationStatus.JData.JStation.getEBikesCount() =
