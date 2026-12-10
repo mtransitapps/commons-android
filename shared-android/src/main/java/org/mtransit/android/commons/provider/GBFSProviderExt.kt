@@ -2,6 +2,7 @@ package org.mtransit.android.commons.provider
 
 import androidx.annotation.VisibleForTesting
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -58,10 +59,9 @@ private fun JsonObject.toJStationInfo() = GBFSProvider.JStationInformation.JData
 // region station information
 
 private const val JSON_NUM_BIKES_AVAILABLE = "num_bikes_available"
-private const val JSON_NUM_EBIKES_AVAILABLE = "num_ebikes_available"
-private const val JSON_NUM_BIKES_AVAILABLE_TYPES = "num_bikes_available_types"
-private const val JSON_MECHANICAL = "mechanical"
-private const val JSON_EBIKE = "ebike"
+private const val JSON_NUM_EBIKES_AVAILABLE = "num_ebikes_available" // legacy, unofficial custom extension
+private const val JSON_NUM_BIKES_AVAILABLE_TYPES = "num_bikes_available_types" // legacy, unofficial custom extension
+private const val JSON_VEHICLE_TYPES_AVAILABLE = "vehicle_types_available" // official v2+
 private const val JSON_NUM_DOCKS_AVAILABLE = "num_docks_available"
 private const val JSON_IS_INSTALLED = "is_installed"
 private const val JSON_IS_RENTING = "is_renting"
@@ -82,6 +82,7 @@ private fun JsonObject.toJStationStatus() = GBFSProvider.JStationStatus.JData.JS
     this[JSON_NUM_BIKES_AVAILABLE]?.jsonPrimitiveOrNull?.intOrNull,
     this[JSON_NUM_EBIKES_AVAILABLE]?.jsonPrimitiveOrNull?.intOrNull,
     this[JSON_NUM_BIKES_AVAILABLE_TYPES]?.jsonObjectOrNull?.toJNumBikesAvailableTypes(),
+    this[JSON_VEHICLE_TYPES_AVAILABLE]?.jsonArrayOrNull?.toJVehicleTypesAvailable(),
     this[JSON_NUM_DOCKS_AVAILABLE]?.jsonPrimitiveOrNull?.intOrNull,
     this[JSON_IS_INSTALLED]?.jsonPrimitiveOrNull?.getIntOrBoolean(JSON_IS_INSTALLED),
     this[JSON_IS_RENTING]?.jsonPrimitiveOrNull?.getIntOrBoolean(JSON_IS_RENTING),
@@ -100,9 +101,66 @@ internal fun JsonPrimitive.getIntOrBoolean(key: String): Boolean? {
     return null
 }
 
+// legacy, unofficial custom extension
+private const val JSON_MECHANICAL = "mechanical"
+private const val JSON_EBIKE = "ebike"
 private fun JsonObject.toJNumBikesAvailableTypes() = GBFSProvider.JStationStatus.JData.JStation.JNumBikesAvailableTypes(
     get(JSON_MECHANICAL)?.jsonPrimitiveOrNull?.intOrNull,
     get(JSON_EBIKE)?.jsonPrimitiveOrNull?.intOrNull,
 )
 
+private const val JSON_VEHICLE_TYPE_ID = "vehicle_type_id"
+private const val JSON_COUNT = "count"
+private fun JsonArray.toJVehicleTypesAvailable() = this.mapNotNull {
+    GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable(
+        it.jsonObjectOrNull?.get(JSON_VEHICLE_TYPE_ID)?.jsonPrimitiveOrNull?.contentOrNull,
+        it.jsonObjectOrNull?.get(JSON_COUNT)?.jsonPrimitiveOrNull?.intOrNull
+    )
+}
+
 // endregion
+
+// region URL
+
+private const val GBFS_JSON_FILE = "gbfs.json"
+internal const val STATION_INFORMATION_JSON_FILE = "station_information.json"
+internal const val STATION_STATUS_JSON_FILE = "station_status.json"
+
+private const val DEFAULT_LANG = "en"
+private val LANG_CODE_REGEX = Regex(".*/[a-z]{2}/$")
+
+@JvmOverloads
+internal fun String.makeGBFSUrl(
+    jsonFile: String,
+    lang: String = DEFAULT_LANG,
+): String {
+    val cleanJsonFile = jsonFile.removePrefix("/")
+    return if (endsWith(GBFS_JSON_FILE)) {
+        val baseUrl = removeSuffix(GBFS_JSON_FILE).let {
+            if (it.endsWith("/")) it else "$it/"
+        }
+        "$baseUrl$cleanJsonFile"
+    } else {
+        val baseUrl = if (endsWith("/")) this else "$this/"
+        val langPrefix = if (lang.isNotBlank() && !LANG_CODE_REGEX.matches(baseUrl)) {
+            "${lang.removeSurrounding("/")}/"
+        } else {
+            ""
+        }
+        "$baseUrl$langPrefix$cleanJsonFile"
+    }
+}
+
+// endregion
+
+private val EBIKE_TYPES = setOf(
+    "electrical", // fr_toulouse_velo_bike
+)
+
+fun GBFSProvider.JStationStatus.JData.JStation.getEBikesCount() =
+    vehicleTypesAvailable.getVehiculeTypeEBikesCount()
+        ?: this.numEBikesAvailable // legacy, unofficial custom extension
+        ?: this.numBikesAvailableTypes?.eBikes // legacy, unofficial custom extension
+
+fun List<GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable>?.getVehiculeTypeEBikesCount() =
+    this?.firstOrNull { it.vehicleTypeId in EBIKE_TYPES }?.count

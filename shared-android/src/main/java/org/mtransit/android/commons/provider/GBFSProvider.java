@@ -131,9 +131,11 @@ public class GBFSProvider extends BikeStationProvider {
 	@Nullable
 	private HashSet<DefaultPOI> loadBikeStationDataFromWWW(Context context) {
 		try {
-			String urlString = getDATA_URL(context);
-			urlString += "en/"; // TODO support fr...
-			urlString += "station_information.json";
+			final String dataUrl = getDATA_URL(context);
+			final String urlString = GBFSProviderExtKt.makeGBFSUrl(
+					dataUrl,
+					GBFSProviderExtKt.STATION_INFORMATION_JSON_FILE
+			);
 			MTLog.i(this, "Loading from '%s'...", urlString);
 			final URL url = new URL(urlString);
 			final URLConnection urlc = url.openConnection();
@@ -254,11 +256,13 @@ public class GBFSProvider extends BikeStationProvider {
 	private HashSet<POIStatus> loadBikeStationStatusDataFromWWW() {
 		try {
 			final Context context = requireContextCompat();
-			String urlString = getDATA_URL(context);
-			urlString += "en/"; // TODO support fr...
-			urlString += "station_status.json";
+			final String dataUrl = getDATA_URL(context);
+			final String urlString = GBFSProviderExtKt.makeGBFSUrl(
+					dataUrl,
+					GBFSProviderExtKt.STATION_STATUS_JSON_FILE
+			);
 			MTLog.i(this, "Loading from '%s'...", urlString);
-			final String sourceLabel = SourceUtils.getSourceLabel(getDATA_URL(context));
+			final String sourceLabel = SourceUtils.getSourceLabel(dataUrl);
 			final URL url = new URL(urlString);
 			final URLConnection urlc = url.openConnection();
 			NetworkUtils.setupUrlConnection(urlc);
@@ -365,15 +369,9 @@ public class GBFSProvider extends BikeStationProvider {
 			if (!isRenting) {
 				numBikesAvailable = 0; // not renting = no bikes available
 			}
-			@Nullable Integer numEBikesAvailable = jStation.getNumEBikesAvailable();
-			if (numEBikesAvailable == null) {
-				if (jStation.getNumBikesAvailableTypes() != null
-						&& jStation.getNumBikesAvailableTypes().getEBikes() != null) {
-					numEBikesAvailable = jStation.getNumBikesAvailableTypes().getEBikes();
-				}
-			}
+			@Nullable Integer numEBikesAvailable = GBFSProviderExtKt.getEBikesCount(jStation);
 			@Nullable AvailabilityPercentValue value1SubValue = null;
-			if (numEBikesAvailable!= null) {
+			if (numEBikesAvailable != null) {
 				value1SubValue = BikeStationAvailabilityPercentKt.makeValue1SubValue1(
 						numEBikesAvailable,
 						value1SubValue1Color,
@@ -541,7 +539,7 @@ public class GBFSProvider extends BikeStationProvider {
 		}
 	}
 
-	static class JStationStatus {
+	public static class JStationStatus {
 		@NonNull
 		private final JData data;
 
@@ -549,6 +547,7 @@ public class GBFSProvider extends BikeStationProvider {
 			this.data = data;
 		}
 
+		@SuppressWarnings("unused")
 		@NonNull
 		protected JData getData() {
 			return data;
@@ -562,7 +561,7 @@ public class GBFSProvider extends BikeStationProvider {
 					'}';
 		}
 
-		static class JData {
+		public static class JData {
 			@NonNull
 			private final List<JStation> stations;
 
@@ -583,16 +582,18 @@ public class GBFSProvider extends BikeStationProvider {
 						'}';
 			}
 
-			static class JStation {
+			public static class JStation {
 
 				@Nullable
 				private final String stationId;
 				@Nullable
 				private final Integer numBikesAvailable; // includes e-bikes
 				@Nullable
-				private final Integer numEBikesAvailable;
+				private final Integer numEBikesAvailable; // legacy, unofficial custom extension
 				@Nullable
-				private final JNumBikesAvailableTypes numBikesAvailableTypes;
+				private final JNumBikesAvailableTypes numBikesAvailableTypes; // legacy, unofficial custom extension
+				@Nullable
+				private final List<JVehicleTypesAvailable> vehicleTypesAvailable; // official v2+
 				@Nullable
 				private final Integer numDocksAvailable;
 				@Nullable
@@ -609,6 +610,7 @@ public class GBFSProvider extends BikeStationProvider {
 						@Nullable Integer numBikesAvailable,
 						@Nullable Integer numEBikesAvailable,
 						@Nullable JNumBikesAvailableTypes numBikesAvailableTypes,
+						@Nullable List<JVehicleTypesAvailable> vehicleTypesAvailable,
 						@Nullable Integer numDocksAvailable,
 						@Nullable Boolean isInstalled,
 						@Nullable Boolean isRenting,
@@ -619,6 +621,7 @@ public class GBFSProvider extends BikeStationProvider {
 					this.numBikesAvailable = numBikesAvailable;
 					this.numEBikesAvailable = numEBikesAvailable;
 					this.numBikesAvailableTypes = numBikesAvailableTypes;
+					this.vehicleTypesAvailable = vehicleTypesAvailable;
 					this.numDocksAvailable = numDocksAvailable;
 					this.isInstalled = isInstalled;
 					this.isRenting = isRenting;
@@ -642,8 +645,13 @@ public class GBFSProvider extends BikeStationProvider {
 				}
 
 				@Nullable
-				public JNumBikesAvailableTypes getNumBikesAvailableTypes() {
+				JNumBikesAvailableTypes getNumBikesAvailableTypes() {
 					return numBikesAvailableTypes;
+				}
+
+				@Nullable
+				List<JVehicleTypesAvailable> getVehicleTypesAvailable() {
+					return vehicleTypesAvailable;
 				}
 
 				@Nullable
@@ -687,7 +695,38 @@ public class GBFSProvider extends BikeStationProvider {
 							'}';
 				}
 
-				static class JNumBikesAvailableTypes {
+				public static class JVehicleTypesAvailable {
+					@Nullable
+					private final String vehicleTypeId;
+					private final Integer count;
+
+					protected JVehicleTypesAvailable(@Nullable String vehicleTypeId, @Nullable Integer count) {
+						this.vehicleTypeId = vehicleTypeId;
+						this.count = count;
+					}
+
+					@Nullable
+					public String getVehicleTypeId() {
+						return vehicleTypeId;
+					}
+
+					@Nullable
+					public Integer getCount() {
+						return count;
+					}
+
+					@NonNull
+					@Override
+					public String toString() {
+						return JVehicleTypesAvailable.class.getSimpleName() + "{" +
+								"vehicleTypeId='" + vehicleTypeId + '\'' +
+								", count=" + count +
+								'}';
+					}
+				}
+
+				// legacy, unofficial custom extension
+				public static class JNumBikesAvailableTypes {
 					@Nullable
 					private final Integer mechanical;
 					@Nullable
