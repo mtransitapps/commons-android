@@ -18,4 +18,44 @@ class GBFSProviderTest {
         assertEquals(true, JsonPrimitive(true).getIntOrBoolean("key"))
         assertEquals(null, JsonPrimitive(null).getIntOrBoolean("key"))
     }
+
+    @Test
+    fun test_makeGBFSUrl() {
+        assertEquals(
+            "https://gbfs.velobixi.com/gbfs/en/station_information.json",
+            "https://gbfs.velobixi.com/gbfs/".makeGBFSUrl(STATION_INFORMATION_JSON_FILE)
+        )
+        assertEquals(
+            "https://gbfs.velobixi.com/gbfs/en/station_status.json",
+            "https://gbfs.velobixi.com/gbfs/".makeGBFSUrl(STATION_STATUS_JSON_FILE)
+        )
+        assertEquals(
+            "https://gbfs.velobixi.com/gbfs/en/station_status.json",
+            "https://gbfs.velobixi.com/gbfs".makeGBFSUrl(STATION_STATUS_JSON_FILE)
+        )
+        assertEquals(
+            "https://gbfs.velobixi.com/gbfs/en/station_status.json",
+            "https://gbfs.velobixi.com/gbfs/en/".makeGBFSUrl(STATION_STATUS_JSON_FILE)
+        )
+        assertEquals(
+            "https://gbfs.velobixi.com/gbfs/fr/station_status.json",
+            "https://gbfs.velobixi.com/gbfs/fr/".makeGBFSUrl(STATION_STATUS_JSON_FILE)
+        )
+        assertEquals(
+            "https://gbfs.velobixi.com/gbfs/fr/station_status.json",
+            "https://gbfs.velobixi.com/gbfs/".makeGBFSUrl(STATION_STATUS_JSON_FILE, lang = "fr")
+        )
+        assertEquals(
+            "https://api.cyclocity.fr/contracts/toulouse/gbfs/v2/station_information.json",
+            "https://api.cyclocity.fr/contracts/toulouse/gbfs/v2/gbfs.json".makeGBFSUrl(STATION_INFORMATION_JSON_FILE)
+        )
+        assertEquals(
+            "https://api.cyclocity.fr/contracts/toulouse/gbfs/v2/station_status.json",
+            "https://api.cyclocity.fr/contracts/toulouse/gbfs/v2/gbfs.json".makeGBFSUrl(STATION_STATUS_JSON_FILE)
+        )
+        assertEquals(
+            "https://api.cyclocity.fr/contracts/toulouse/gbfs/v2/system_information.json",
+            "https://api.cyclocity.fr/contracts/toulouse/gbfs/v2/gbfs.json".makeGBFSUrl("system_information.json")
+        )
+    }
 }
