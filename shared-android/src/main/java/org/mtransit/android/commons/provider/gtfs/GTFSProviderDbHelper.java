@@ -7,6 +7,7 @@ import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
@@ -20,6 +21,7 @@ import org.mtransit.android.commons.TimeUtils;
 import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.commons.FeatureFlags;
+import org.mtransit.commons.GTFSStaticBundleManifest;
 import org.mtransit.commons.GTFSCommons;
 import org.mtransit.commons.sql.SQLUtils;
 
@@ -142,6 +144,11 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	@NonNull
 	private final Context context;
 
+	private boolean staticDbChecked;
+
+	@Nullable
+	private GTFSStaticBundleManifest staticManifest;
+
 	private static int dbVersion = -1;
 
 	/**
@@ -157,6 +164,35 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	public GTFSProviderDbHelper(@NonNull Context context) {
 		super(context, DB_NAME, null, getDbVersion(context));
 		this.context = context;
+	}
+
+	private void ensureStaticDbDeployed() {
+		if (staticDbChecked) return;
+		staticDbChecked = true;
+		staticManifest = GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
+	}
+
+	@NonNull
+	@Override
+	public SQLiteDatabase getReadableDatabase() {
+		ensureStaticDbDeployed();
+		return super.getReadableDatabase();
+	}
+
+	@NonNull
+	@Override
+	public SQLiteDatabase getWritableDatabase() {
+		ensureStaticDbDeployed();
+		return super.getWritableDatabase();
+	}
+
+	@Override
+	public void onOpen(@NonNull SQLiteDatabase db) {
+		super.onOpen(db);
+		if (staticManifest != null) {
+			db.execSQL(T_ROUTE_DIRECTION_STOP_STATUS_SQL_CREATE);
+			GTFSStaticDb.onOpenStaticDb(db, staticManifest, getDbVersion(context));
+		}
 	}
 
 	@Override
