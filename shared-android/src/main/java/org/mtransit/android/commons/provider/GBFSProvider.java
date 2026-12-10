@@ -370,6 +370,9 @@ public class GBFSProvider extends BikeStationProvider {
 				numBikesAvailable = 0; // not renting = no bikes available
 			}
 			@Nullable Integer numEBikesAvailable = GBFSProviderExtKt.getEBikesCount(jStation);
+			if (!isRenting && numEBikesAvailable != null) {
+				numEBikesAvailable = 0; // not renting = no e-bikes available
+			}
 			@Nullable AvailabilityPercentValue value1SubValue = null;
 			if (numEBikesAvailable != null) {
 				value1SubValue = BikeStationAvailabilityPercentKt.makeValue1SubValue1(
