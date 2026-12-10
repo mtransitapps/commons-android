@@ -145,7 +145,7 @@ public class GBFSProvider extends BikeStationProvider { // Bike Station provider
 	@Nullable
 	private HashSet<DefaultPOI> loadBikeStationDataFromWWW(Context context) {
 		try {
-			final String dataUrl = getDATA_URL(context);
+			final String dataUrl = getConfig().getDataUrl();
 			final String urlString = GBFSProviderExtKt.makeGBFSUrl(
 					dataUrl,
 					GBFSProviderExtKt.STATION_INFORMATION_JSON_FILE
@@ -265,7 +265,7 @@ public class GBFSProvider extends BikeStationProvider { // Bike Station provider
 	private HashSet<POIStatus> loadBikeStationStatusDataFromWWW() {
 		try {
 			final Context context = requireContextCompat();
-			final String dataUrl = getDATA_URL(context);
+			final String dataUrl = getConfig().getDataUrl();
 			final String urlString = GBFSProviderExtKt.makeGBFSUrl(
 					dataUrl,
 					GBFSProviderExtKt.STATION_STATUS_JSON_FILE
