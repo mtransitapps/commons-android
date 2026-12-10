@@ -287,6 +287,10 @@ public abstract class BikeStationProvider extends AgencyProvider implements
 			return getProviderConfig().toCursor();
 		}
 		if (this.importedProviderConfig != null) {
+			final Cursor poiCursor = POIProvider.queryS(this, uri, selection);
+			if (poiCursor != null) {
+				return poiCursor;
+			}
 			final Cursor statusCursor = StatusProvider.queryS(this, uri, selection);
 			if (statusCursor != null) {
 				return statusCursor;
@@ -337,6 +341,10 @@ public abstract class BikeStationProvider extends AgencyProvider implements
 			return ProviderConfigContract.MIME_TYPE;
 		}
 		if (this.importedProviderConfig != null) {
+			final String poiType = POIProvider.getTypeS(this, uri);
+			if (poiType != null) {
+				return poiType;
+			}
 			final String statusType = StatusProvider.getTypeS(this, uri);
 			if (statusType != null) {
 				return statusType;
@@ -412,6 +420,9 @@ public abstract class BikeStationProvider extends AgencyProvider implements
 	@NonNull
 	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
 		final UriMatcher uriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_POI)) {
+			POIProvider.append(uriMatcher, authority);
+		}
 		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
 			StatusProvider.append(uriMatcher, authority);
 		}
@@ -558,18 +569,6 @@ public abstract class BikeStationProvider extends AgencyProvider implements
 		return getURIMATCHER(requireContextCompat());
 	}
 
-	private static int agencyTypeId = -1;
-
-	/**
-	 * Override if multiple {@link BikeStationProvider} implementations in same app.
-	 */
-	public static int getAGENCY_TYPE_ID(@NonNull Context context) {
-		if (agencyTypeId < 0) {
-			agencyTypeId = context.getResources().getInteger(R.integer.bike_station_agency_type);
-		}
-		return agencyTypeId;
-	}
-
 	/**
 	 * Override if multiple {@link BikeStationProvider} implementations in same app.
 	 */
@@ -612,13 +611,16 @@ public abstract class BikeStationProvider extends AgencyProvider implements
 	}
 
 	@Nullable
-	private static ArrayMap<String, String> poiProjectionMap;
+	private ArrayMap<String, String> poiProjectionMap;
 
 	@NonNull
 	@Override
 	public ArrayMap<String, String> getPoiProjectionMap() {
 		if (poiProjectionMap == null) {
-			poiProjectionMap = POIProvider.getNewPoiProjectionMap(getAUTHORITY(requireContextCompat()), getAGENCY_TYPE_ID(requireContextCompat()));
+			poiProjectionMap = POIProvider.getNewPoiProjectionMap(
+					getAUTHORITY(requireContextCompat()),
+					getConfig().getAgencyTypeId()
+			);
 		}
 		return poiProjectionMap;
 	}

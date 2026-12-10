@@ -33,7 +33,7 @@ class ProviderConfig private constructor(
         const val SCHEMA_VERSION = 1 // avoid changing schema version, try to stay backward compatible with old modules
 
         const val TYPE_GTFS_REAL_TIME = "gtfs_rt" // vehicle locations & service updates (status still from module)
-        const val TYPE_GBFS = "gbfs" // status only
+        const val TYPE_GBFS = "gbfs" // POI & status
         const val TYPE_NEXT_BUS = "next_bus" // vehicle locations & service updates (status still from module)
         const val TYPE_ONE_BUS_AWAY = "one_bus_away" // status only
         const val TYPE_CLEVER_DEVICES = "clever_devices" // status only

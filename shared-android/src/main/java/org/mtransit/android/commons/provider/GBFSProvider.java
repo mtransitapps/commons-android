@@ -211,7 +211,7 @@ public class GBFSProvider extends BikeStationProvider { // Bike Station provider
 		final HashSet<DefaultPOI> newBikeStations = new HashSet<>();
 		try {
 			final String authority = getAUTHORITY(context);
-			final int dataSourceTypeId = getAGENCY_TYPE_ID(context);
+			final int dataSourceTypeId = getConfig().getAgencyTypeId();
 			for (JStationInformation.JData.JStation jStation : jStations) {
 				final DefaultPOI newBikeStation = parseAgencyJsonStation(authority, dataSourceTypeId, jStation);
 				if (newBikeStation != null) {
