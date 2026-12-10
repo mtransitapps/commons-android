@@ -34,13 +34,16 @@ import org.mtransit.android.commons.provider.gtfs.GTFSCurrentNextProvider;
 import org.mtransit.android.commons.provider.gtfs.GTFSPOIProvider;
 import org.mtransit.android.commons.provider.gtfs.GTFSProviderDbHelper;
 import org.mtransit.android.commons.provider.gtfs.GTFSRDSProvider;
+import org.mtransit.android.commons.provider.gtfs.GTFSStaticDb;
 import org.mtransit.android.commons.provider.gtfs.GTFSScheduleTimestampsProvider;
 import org.mtransit.android.commons.provider.gtfs.GTFSStatusProvider;
 import org.mtransit.android.commons.provider.poi.POIProviderContract;
 import org.mtransit.android.commons.provider.scheduletimestamp.ScheduleTimestampsProviderContract;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
+import org.mtransit.commons.GTFSCommons;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 
 @SuppressWarnings("WeakerAccess")
@@ -403,6 +406,38 @@ public class GTFSProvider extends AgencyProvider implements
 	@Override
 	public long getPoiValidityInMs() {
 		return GTFSPOIProvider.getPOIValidityInMs(this);
+	}
+
+	@Nullable
+	public InputStream getScheduleStopInputStream(int stopId, @NonNull String legacyFileName) {
+		final InputStream staticInputStream = GTFSStaticDb.openPayload(
+				getReadDB(),
+				GTFSCommons.T_SCHEDULE_STOP,
+				stopId
+		);
+		if (staticInputStream != null) {
+			return staticInputStream;
+		}
+		final Context context = requireContextCompat();
+		@SuppressLint("DiscouragedApi")
+		final int fileId = context.getResources().getIdentifier(legacyFileName, "raw", context.getPackageName());
+		return fileId == 0 ? null : context.getResources().openRawResource(fileId);
+	}
+
+	@Nullable
+	public InputStream getFrequencyRouteInputStream(long routeId, @NonNull String legacyFileName) {
+		final InputStream staticInputStream = GTFSStaticDb.openPayload(
+				getReadDB(),
+				GTFSCommons.T_FREQUENCY_ROUTE,
+				routeId
+		);
+		if (staticInputStream != null) {
+			return staticInputStream;
+		}
+		final Context context = requireContextCompat();
+		@SuppressLint("DiscouragedApi")
+		final int fileId = context.getResources().getIdentifier(legacyFileName, "raw", context.getPackageName());
+		return fileId == 0 ? null : context.getResources().openRawResource(fileId);
 	}
 
 	@Nullable
