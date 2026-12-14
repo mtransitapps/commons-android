@@ -74,7 +74,12 @@ jobs:
             STATUS=$(jq -r '.status' <<< "$RUN")
             if [[ "$STATUS" == "completed" ]]; then
               echo "> Re-running '$WORKFLOW' run $RUN_ID for PR #$PR_NUMBER..."
-              if ! gh run rerun "$RUN_ID" --repo "$REPO"; then
+              if RERUN_OUTPUT=$(gh run rerun "$RUN_ID" --repo "$REPO" 2>&1); then
+                [[ -n "$RERUN_OUTPUT" ]] && echo "$RERUN_OUTPUT"
+              elif [[ "$RERUN_OUTPUT" == *"already running"* ]]; then
+                echo "> Run $RUN_ID was already restarted; skipping re-run."
+              else
+                [[ -n "$RERUN_OUTPUT" ]] && echo "$RERUN_OUTPUT"
                 echo "::warning title=$REPO::Unable to re-run '$WORKFLOW'!"
                 FAILED_REPOS+=("$REPO")
               fi
