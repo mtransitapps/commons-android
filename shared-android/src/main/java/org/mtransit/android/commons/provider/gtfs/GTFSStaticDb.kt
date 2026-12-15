@@ -41,7 +41,9 @@ object GTFSStaticDb : MTLogK.Loggable {
         manifest ?: return
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS $DEPLOYED_TABLE(" +
-                "$DEPLOYED_KEY TEXT PRIMARY KEY,$DEPLOYED_VALUE TEXT NOT NULL)"
+                "$DEPLOYED_KEY TEXT PRIMARY KEY," +
+                "$DEPLOYED_VALUE TEXT NOT NULL" +
+                ")"
         )
         db.execSQL(
             "INSERT OR REPLACE INTO $DEPLOYED_TABLE($DEPLOYED_KEY,$DEPLOYED_VALUE) VALUES " +
@@ -59,7 +61,7 @@ object GTFSStaticDb : MTLogK.Loggable {
 
     @JvmStatic
     fun openPayload(db: SQLiteDatabase, table: String, id: Long): InputStream? {
-        if (!FeatureFlags.F_USE_GTFS_STATIC_DB) return null
+        if (!FeatureFlags.F_GTFS_STATIC_DB) return null
         val idColumn = when (table) {
             GTFSCommons.T_SCHEDULE_STOP -> GTFSCommons.T_SCHEDULE_STOP_K_ID
             GTFSCommons.T_FREQUENCY_ROUTE -> GTFSCommons.T_FREQUENCY_ROUTE_K_ID

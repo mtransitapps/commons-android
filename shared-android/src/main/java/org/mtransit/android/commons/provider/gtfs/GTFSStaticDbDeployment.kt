@@ -21,7 +21,7 @@ internal fun deployStaticDbIfNeeded(
     dbName: String,
     dbVersion: Int,
 ): GTFSStaticBundleManifest? {
-    if (!FeatureFlags.F_USE_GTFS_STATIC_DB) return null
+    if (!FeatureFlags.F_GTFS_STATIC_DB) return null
     val packagedDb = findPackagedDb(context) ?: return null
     val manifest = readManifest(context, packagedDb.manifestResourceId) ?: return null
     val target = context.getDatabasePath(dbName)

@@ -41,7 +41,7 @@ private fun GTFSStaticBundleManifest.hasSupportedFormat(generation: String): Boo
         dbVersion > 0
 
 private fun GTFSStaticBundleManifest.hasValidDates(): Boolean =
-    firstDepartureInSec > 0 && lastDepartureInSec >= firstDepartureInSec
+    firstDepartureInSec in 1..lastDepartureInSec
 
 private fun GTFSStaticBundleManifest.hasValidArtifact(): Boolean =
     byteLength > 0L && sha256.length == SHA256_HEX_LENGTH
