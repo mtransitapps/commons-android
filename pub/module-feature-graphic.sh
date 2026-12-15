@@ -178,10 +178,12 @@ if [[ -z "${FONT_INSTALLED}" ]]; then
   FONTS_ZIP_FILE_1="$ROOT_DIR/commons-android/pub/fonts/Roboto.zip"
   FONT_FILE_SIZE=$(stat -c %s "$FONTS_ZIP_FILE_1");
   echo "> Font ZIP file size: $FONT_FILE_SIZE bytes"
-  if [[ "$FONT_FILE_SIZE" -eq 0 ]]; then
+  if head -c 200 "$FONTS_ZIP_FILE_1" | grep -aFq "version https://git-lfs.github.com/spec/"; then
     echo ">> Loading fonts from LFS...";
     git lfs pull --include="$FONTS_ZIP_FILE_1";
     checkResult $?;
+    FONT_FILE_SIZE=$(stat -c %s "$FONTS_ZIP_FILE_1");
+    echo "> Font ZIP file size: $FONT_FILE_SIZE bytes"
     echo ">> Loading fonts from LFS... DONE";
   fi
   echo "> Unzipping font ZIP file '$FONTS_ZIP_FILE_1' to '$FONTS_OUTPUT_DIR1'..."
@@ -199,10 +201,12 @@ if [[ -z "${FONT_INSTALLED}" ]]; then
   FONTS_ZIP_FILE_2="$ROOT_DIR/commons-android/pub/fonts/Roboto_Condensed.zip"
   FONT_FILE_SIZE=$(stat -c %s "$FONTS_ZIP_FILE_2");
   echo "> Font ZIP file size: $FONT_FILE_SIZE bytes"
-  if [[ "$FONT_FILE_SIZE" -eq 0 ]]; then
+  if head -c 200 "$FONTS_ZIP_FILE_2" | grep -aFq "version https://git-lfs.github.com/spec/"; then
     echo ">> Loading fonts from LFS...";
     git lfs pull --include="$FONTS_ZIP_FILE_2";
     checkResult $?;
+    FONT_FILE_SIZE=$(stat -c %s "$FONTS_ZIP_FILE_2");
+    echo "> Font ZIP file size: $FONT_FILE_SIZE bytes"
     echo ">> Loading fonts from LFS... DONE";
   fi
   echo "> Unzipping font ZIP file '$FONTS_ZIP_FILE_2' to '$FONTS_OUTPUT_DIR2'..."
