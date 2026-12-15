@@ -50,7 +50,7 @@ private fun findPackagedDb(context: Context): PackagedStaticDb? {
 
     @Suppress("DiscouragedApi")
     val manifestResourceId = resources.getIdentifier(
-        GTFSCommons.getStaticDBManifestFileName(fileBase),
+        GTFSCommons.getStaticDBManifestResourceName(fileBase),
         RAW_RESOURCE_TYPE,
         context.packageName,
     )
