@@ -5,14 +5,32 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.system.ErrnoException
 import android.system.Os
+import androidx.core.database.sqlite.transaction
 import kotlinx.serialization.SerializationException
 import org.mtransit.android.commons.MTLogK
 import org.mtransit.android.commons.provider.common.sharedJson
 import org.mtransit.commons.FeatureFlags
 import org.mtransit.commons.GTFSCommons
 import org.mtransit.commons.GTFSStaticBundleManifest
+import org.mtransit.commons.sql.SQLCreateBuilder
+import org.mtransit.commons.sql.SQLUtils
 import java.io.File
 import java.io.IOException
+
+internal const val DEPLOYED_TABLE = "static_deployed"
+internal const val DEPLOYED_KEY = "key"
+internal const val DEPLOYED_VALUE = "value"
+internal const val DEPLOYED_HASH = "sha256"
+internal const val DEPLOYED_DATA_VERSION = "data_version"
+internal const val DEPLOYED_RUNTIME_VERSION = "runtime_version"
+
+private val DEPLOYED_TABLE_SQL_CREATE = SQLCreateBuilder.getNew(DEPLOYED_TABLE).apply {
+    appendColumn(DEPLOYED_KEY, SQLUtils.TXT_PK)
+    appendColumn(DEPLOYED_VALUE, SQLUtils.TXT)
+}.build()
+
+private const val DEPLOYED_UPSERT_SQL =
+    "INSERT OR REPLACE INTO $DEPLOYED_TABLE (`$DEPLOYED_KEY`, `$DEPLOYED_VALUE`) VALUES (?, ?), (?, ?), (?, ?)"
 
 private const val RAW_RESOURCE_TYPE = "raw"
 
@@ -88,10 +106,10 @@ private fun deployValidatedDb(
     runtimeDbVersion: Int,
 ): GTFSStaticBundleManifest? {
     val temp = File(requireNotNull(target.parentFile), "${target.name}.static.tmp")
-    temp.delete()
+    SQLiteDatabase.deleteDatabase(temp)
     return try {
         copyAndValidate(context, resourceId, temp, manifest)
-        setRuntimeDbVersion(temp, runtimeDbVersion)
+        prepareDeployedDb(temp, manifest, runtimeDbVersion)
         Os.rename(temp.absolutePath, target.absolutePath)
         manifest
     } catch (e: IOException) {
@@ -115,7 +133,7 @@ private fun deployValidatedDb(
 
 private fun deploymentFailed(message: String, error: Exception, temp: File) {
     MTLogK.w(GTFSStaticDb, message, error)
-    temp.delete()
+    SQLiteDatabase.deleteDatabase(temp)
 }
 
 private fun isDeployed(
@@ -140,19 +158,46 @@ private fun isDeployed(
 
 private fun SQLiteDatabase.readDeployedValue(key: String): String? =
     rawQuery(
-        "SELECT $DEPLOYED_VALUE FROM $DEPLOYED_TABLE WHERE $DEPLOYED_KEY=?",
+        "SELECT `$DEPLOYED_VALUE` FROM $DEPLOYED_TABLE WHERE `$DEPLOYED_KEY`=?",
         arrayOf(key),
     ).use { cursor ->
         if (cursor.moveToFirst()) cursor.getString(0) else null
     }
 
-private fun setRuntimeDbVersion(file: File, runtimeDbVersion: Int) {
+private fun prepareDeployedDb(
+    file: File,
+    manifest: GTFSStaticBundleManifest,
+    runtimeDbVersion: Int,
+) {
     SQLiteDatabase.openDatabase(
         file.absolutePath,
         null,
         SQLiteDatabase.OPEN_READWRITE,
     ).use { db ->
-        db.version = runtimeDbVersion
+        configureDeployedDb(db, manifest, runtimeDbVersion)
+    }
+}
+
+internal fun configureDeployedDb(
+    db: SQLiteDatabase,
+    manifest: GTFSStaticBundleManifest,
+    runtimeDbVersion: Int,
+) {
+    db.transaction {
+        execSQL(GTFSProviderDbHelper.T_ROUTE_DIRECTION_STOP_STATUS_SQL_CREATE)
+        execSQL(DEPLOYED_TABLE_SQL_CREATE)
+        execSQL(
+            DEPLOYED_UPSERT_SQL,
+            arrayOf<Any>(
+                DEPLOYED_HASH,
+                manifest.sha256,
+                DEPLOYED_DATA_VERSION,
+                manifest.dbVersion.toString(),
+                DEPLOYED_RUNTIME_VERSION,
+                runtimeDbVersion.toString(),
+            ),
+        )
+        version = runtimeDbVersion
     }
 }
 

@@ -13,13 +13,6 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.InflaterInputStream
 
-internal const val DEPLOYED_TABLE = "static_deployed"
-internal const val DEPLOYED_KEY = "key"
-internal const val DEPLOYED_VALUE = "value"
-internal const val DEPLOYED_HASH = "sha256"
-internal const val DEPLOYED_DATA_VERSION = "data_version"
-internal const val DEPLOYED_RUNTIME_VERSION = "runtime_version"
-
 private const val LFS_HEADER_BUFFER_SIZE = 128
 
 object GTFSStaticDb : MTLogK.Loggable {
@@ -29,35 +22,9 @@ object GTFSStaticDb : MTLogK.Loggable {
     override fun getLogTag(): String = LOG_TAG
 
     @JvmStatic
+    @Synchronized
     fun deployIfNeeded(context: Context, dbName: String, dbVersion: Int): GTFSStaticBundleManifest? =
         deployStaticDbIfNeeded(context, dbName, dbVersion)
-
-    @JvmStatic
-    fun onOpenStaticDb(
-        db: SQLiteDatabase,
-        manifest: GTFSStaticBundleManifest?,
-        runtimeDbVersion: Int,
-    ) {
-        manifest ?: return
-        db.execSQL(
-            "CREATE TABLE IF NOT EXISTS $DEPLOYED_TABLE(" +
-                "$DEPLOYED_KEY TEXT PRIMARY KEY," +
-                "$DEPLOYED_VALUE TEXT NOT NULL" +
-                ")"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO $DEPLOYED_TABLE($DEPLOYED_KEY,$DEPLOYED_VALUE) VALUES " +
-                "('$DEPLOYED_HASH','${manifest.sha256}')"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO $DEPLOYED_TABLE($DEPLOYED_KEY,$DEPLOYED_VALUE) VALUES " +
-                "('$DEPLOYED_DATA_VERSION','${manifest.dbVersion}')"
-        )
-        db.execSQL(
-            "INSERT OR REPLACE INTO $DEPLOYED_TABLE($DEPLOYED_KEY,$DEPLOYED_VALUE) VALUES " +
-                "('$DEPLOYED_RUNTIME_VERSION','$runtimeDbVersion')"
-        )
-    }
 
     @JvmStatic
     fun openPayload(db: SQLiteDatabase, table: String, id: Long): InputStream? {

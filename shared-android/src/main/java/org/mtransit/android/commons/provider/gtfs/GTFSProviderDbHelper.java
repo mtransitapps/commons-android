@@ -7,7 +7,6 @@ import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
@@ -21,7 +20,6 @@ import org.mtransit.android.commons.TimeUtils;
 import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.commons.FeatureFlags;
-import org.mtransit.commons.GTFSStaticBundleManifest;
 import org.mtransit.commons.GTFSCommons;
 import org.mtransit.commons.sql.SQLUtils;
 
@@ -138,7 +136,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	private static final String T_SERVICE_DATES_SQL_DROP = GTFSCommons.getT_SERVICE_DATES_SQL_DROP();
 
 	static final String T_ROUTE_DIRECTION_STOP_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-	private static final String T_ROUTE_DIRECTION_STOP_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_ROUTE_DIRECTION_STOP_STATUS).build();
+	static final String T_ROUTE_DIRECTION_STOP_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_ROUTE_DIRECTION_STOP_STATUS).build();
 	private static final String T_ROUTE_DIRECTION_STOP_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_ROUTE_DIRECTION_STOP_STATUS);
 
 	@NonNull
@@ -163,14 +161,11 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 
 	private volatile boolean staticDbChecked;
 
-	@Nullable
-	private volatile GTFSStaticBundleManifest staticManifest;
-
 	private void ensureStaticDbDeployed() {
 		if (staticDbChecked) return;
 		synchronized (this) {
 			if (staticDbChecked) return;
-			staticManifest = GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
+			GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
 			staticDbChecked = true;
 		}
 	}
@@ -187,15 +182,6 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	public SQLiteDatabase getWritableDatabase() {
 		ensureStaticDbDeployed();
 		return super.getWritableDatabase();
-	}
-
-	@Override
-	public void onOpen(@NonNull SQLiteDatabase db) {
-		super.onOpen(db);
-		if (staticManifest != null) {
-			db.execSQL(T_ROUTE_DIRECTION_STOP_STATUS_SQL_CREATE);
-			GTFSStaticDb.onOpenStaticDb(db, staticManifest, getDbVersion(context));
-		}
 	}
 
 	@Override

@@ -99,10 +99,8 @@ private fun validateSqlite(file: File, manifest: GTFSStaticBundleManifest) {
                 }
             }
         }
-        db.rawQuery("PRAGMA user_version", null).use { cursor ->
-            check(cursor.moveToFirst() && cursor.getInt(0) == manifest.dbVersion) {
-                "GTFS static DB user version mismatch"
-            }
+        check(db.version == manifest.dbVersion) {
+            "GTFS static DB user version mismatch"
         }
         db.validateStaticTable(
             GTFSCommons.T_SCHEDULE_STOP,

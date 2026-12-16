@@ -410,13 +410,15 @@ public class GTFSProvider extends AgencyProvider implements
 
 	@Nullable
 	public InputStream getScheduleStopInputStream(int stopId, @NonNull String legacyFileName) {
-		final InputStream staticInputStream = GTFSStaticDb.openPayload(
-				getReadDB(),
-				GTFSCommons.T_SCHEDULE_STOP,
-				stopId
-		);
-		if (staticInputStream != null) {
-			return staticInputStream;
+		try {
+			final InputStream staticInputStream = GTFSStaticDb.openPayload(
+					getReadDB(),
+					GTFSCommons.T_SCHEDULE_STOP,
+					stopId
+			);
+			if (staticInputStream != null) return staticInputStream;
+		} catch (Exception e) {
+			MTLog.w(LOG_TAG, e, "Error reading schedule stop from static DB, falling back to legacy file.");
 		}
 		final Context context = requireContextCompat();
 		@SuppressLint("DiscouragedApi")
@@ -426,13 +428,15 @@ public class GTFSProvider extends AgencyProvider implements
 
 	@Nullable
 	public InputStream getFrequencyRouteInputStream(long routeId, @NonNull String legacyFileName) {
-		final InputStream staticInputStream = GTFSStaticDb.openPayload(
-				getReadDB(),
-				GTFSCommons.T_FREQUENCY_ROUTE,
-				routeId
-		);
-		if (staticInputStream != null) {
-			return staticInputStream;
+		try {
+			final InputStream staticInputStream = GTFSStaticDb.openPayload(
+					getReadDB(),
+					GTFSCommons.T_FREQUENCY_ROUTE,
+					routeId
+			);
+			if (staticInputStream != null) return staticInputStream;
+		} catch (Exception e) {
+			MTLog.w(LOG_TAG, e, "Error reading frequency route from static DB, falling back to legacy file.");
 		}
 		final Context context = requireContextCompat();
 		@SuppressLint("DiscouragedApi")
