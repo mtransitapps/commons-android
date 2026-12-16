@@ -229,9 +229,8 @@ public class GBFSProvider extends BikeStationProvider {
 					|| jStation.getLon() == null || jStation.getLon() == 0.0d) {
 				return null;
 			}
-			final String idString = jStation.getStationId();
-			final int bikeStationId = idString == null ? -1 : Integer.parseInt(idString);
-			if (bikeStationId < 0) return null;
+			final Integer bikeStationId = GBFSProviderExtKt.toStationIdOrNull(jStation.getStationId());
+			if (bikeStationId == null) return null;
 			return makeBikeStation(
 					authority,
 					bikeStationId,
@@ -359,9 +358,8 @@ public class GBFSProvider extends BikeStationProvider {
 			@ColorInt int value2ColorBg
 	) {
 		try {
-			final String idString = jStation.getStationId();
-			final int bikeStationId = idString == null ? -1 : Integer.parseInt(idString);
-			if (bikeStationId < 0) return null;
+			final Integer bikeStationId = GBFSProviderExtKt.toStationIdOrNull(jStation.getStationId());
+			if (bikeStationId == null) return null;
 			boolean isInstalled = Boolean.TRUE.equals(jStation.getIsInstalled());
 			final boolean isRenting = Boolean.TRUE.equals(jStation.getIsRenting());
 			final boolean isReturning = Boolean.TRUE.equals(jStation.getIsReturning());
