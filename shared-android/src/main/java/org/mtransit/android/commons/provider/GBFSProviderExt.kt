@@ -163,7 +163,9 @@ private val EBIKE_TYPES = setOf(
     "ebike",
     "e-bike",
     "booster",
-    "pedelec"
+    "pedelec",
+    "titibike", // fr_tarbes_lourdes_tlp_mobilites_bike
+    "x2", // fr_tarbes_lourdes_tlp_mobilites_bike
 )
 
 fun GBFSProvider.JStationStatus.JData.JStation.getEBikesCount() =
@@ -171,5 +173,10 @@ fun GBFSProvider.JStationStatus.JData.JStation.getEBikesCount() =
         ?: this.numEBikesAvailable // legacy, unofficial custom extension
         ?: this.numBikesAvailableTypes?.eBikes // legacy, unofficial custom extension
 
-fun List<GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable>?.getVehicleTypeEBikesCount() =
-    this?.firstOrNull { it.vehicleTypeId in EBIKE_TYPES }?.count
+fun List<GBFSProvider.JStationStatus.JData.JStation.JVehicleTypesAvailable>?.getVehicleTypeEBikesCount(): Int? =
+    this?.sumOf { if (it.vehicleTypeId in EBIKE_TYPES) it.count ?: 0 else 0 }
+
+internal fun String?.toStationIdOrNull(): Int? {
+    val trimmed = this?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return trimmed.toIntOrNull() ?: trimmed.hashCode()
+}
