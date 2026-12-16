@@ -21,7 +21,6 @@ import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.optRouteType
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.optTrip
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.optTripIdNotEmpty
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.toStringExt
-import org.mtransit.android.commons.provider.gtfs.agencyTag
 import org.mtransit.android.commons.provider.gtfs.getTargetUUIDs
 import org.mtransit.android.commons.provider.gtfs.getTripIds
 import org.mtransit.android.commons.provider.gtfs.parseRouteId
@@ -39,11 +38,9 @@ object GTFSRealTimeServiceAlertsProvider : MTLogK.Loggable {
 
     override fun getLogTag() = LOG_TAG
 
-    private var _tripIdsOutOfSync: Boolean? = null
-
-    private fun GTFSRealTimeProvider.getTripIdOutOfSync() = _tripIdsOutOfSync
+    private fun GTFSRealTimeProvider.getTripIdOutOfSync() = serviceUpdateTripIdsOutOfSync
         ?: storage.getServiceUpdateTripIdsOutOfSync(default = false).also {
-            _tripIdsOutOfSync = it
+            serviceUpdateTripIdsOutOfSync = it
         }
 
     @JvmStatic
@@ -173,7 +170,7 @@ object GTFSRealTimeServiceAlertsProvider : MTLogK.Loggable {
                     MTLogK.w(LOG_TAG, "Trip IDs out of sync!")
                 }
                 storage.saveServiceUpdateTripIdsOutOfSync(tripIdsOutOfSync)
-                _tripIdsOutOfSync = tripIdsOutOfSync
+                serviceUpdateTripIdsOutOfSync = tripIdsOutOfSync
             }
         )
     }

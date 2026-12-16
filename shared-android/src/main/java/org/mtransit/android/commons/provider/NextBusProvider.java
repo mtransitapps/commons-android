@@ -1,6 +1,7 @@
 package org.mtransit.android.commons.provider;
 
 import static org.mtransit.android.commons.data.ServiceUpdateKtxKt.makeServiceUpdateNoneList;
+import static org.mtransit.android.commons.provider.nextbus.NextBusConfig.validateProviderConfig;
 
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
@@ -39,25 +40,30 @@ import org.mtransit.android.commons.data.ServiceUpdates;
 import org.mtransit.android.commons.data.Stop;
 import org.mtransit.android.commons.helpers.MTDefaultHandler;
 import org.mtransit.android.commons.provider.agency.AgencyUtils;
+import org.mtransit.android.commons.provider.common.ConfigurableProvider;
+import org.mtransit.android.commons.provider.common.ContentProviderConstants;
 import org.mtransit.android.commons.provider.common.MTContentProvider;
-import org.mtransit.android.commons.provider.common.MTSQLiteOpenHelper;
+import org.mtransit.android.commons.provider.common.ProviderConfig;
+import org.mtransit.android.commons.provider.common.ProviderConfig.Companion.ProviderType;
+import org.mtransit.android.commons.provider.common.ProviderConfigContract;
+import org.mtransit.android.commons.provider.nextbus.NextBusConfig;
+import org.mtransit.android.commons.provider.nextbus.NextBusDbHelper;
 import org.mtransit.android.commons.provider.nextbus.NextBusStorage;
 import org.mtransit.android.commons.provider.nextbus.api.NextBusApi;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateCleaner;
-import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateDbHelper;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProvider;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderContract;
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderExtKt;
 import org.mtransit.android.commons.provider.status.StatusProvider;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
 import org.mtransit.android.commons.provider.vehiclelocations.NextBusVehicleLocationsProvider;
-import org.mtransit.android.commons.provider.vehiclelocations.VehicleLocationDbHelper;
 import org.mtransit.android.commons.provider.vehiclelocations.VehicleLocationProvider;
 import org.mtransit.android.commons.provider.vehiclelocations.VehicleLocationProviderContract;
 import org.mtransit.android.commons.provider.vehiclelocations.model.VehicleLocation;
 import org.mtransit.commons.CleanUtils;
 import org.mtransit.commons.Cleaner;
 import org.mtransit.commons.CollectionUtils;
+import org.mtransit.commons.FeatureFlags;
 import org.mtransit.commons.NumberUtils;
 import org.mtransit.commons.SourceUtils;
 import org.xml.sax.Attributes;
@@ -68,7 +74,6 @@ import org.xml.sax.XMLReader;
 import java.net.HttpURLConnection;
 import java.net.SocketException;
 import java.net.UnknownHostException;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -92,6 +97,7 @@ import retrofit2.Retrofit;
 // DO NOT MOVE: referenced in modules AndroidManifest.xml
 @SuppressLint("Registered")
 public class NextBusProvider extends MTContentProvider implements
+		ConfigurableProvider,
 		VehicleLocationProviderContract,
 		ServiceUpdateProviderContract,
 		StatusProviderContract {
@@ -106,35 +112,127 @@ public class NextBusProvider extends MTContentProvider implements
 
 	@NonNull
 	public static UriMatcher getNewUriMatcher(@NonNull String authority) {
-		UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 		ServiceUpdateProvider.append(URI_MATCHER, authority);
 		StatusProvider.append(URI_MATCHER, authority);
 		VehicleLocationProvider.append(URI_MATCHER, authority);
 		return URI_MATCHER;
 	}
 
+	@NonNull
+	private static UriMatcher getNewImportedUriMatcher(@NonNull String authority, @NonNull ProviderConfig config) {
+		final UriMatcher URI_MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_SERVICE_UPDATE)) {
+			ServiceUpdateProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_VEHICLE_LOCATION)) {
+			VehicleLocationProvider.append(URI_MATCHER, authority);
+		}
+		if (config.getCapabilities().contains(ProviderConfig.CAPABILITY_STATUS)) {
+			StatusProvider.append(URI_MATCHER, authority);
+		}
+		return URI_MATCHER;
+	}
+
+	@ProviderType
+	@Override
+	public @NonNull String getType() {
+		return ProviderConfig.TYPE_NEXT_BUS;
+	}
+
 	@Nullable
-	private static UriMatcher uriMatcher = null;
+	private volatile ProviderConfig importedProviderConfig = null;
+
+	@Nullable
+	private volatile NextBusConfig config = null;
+
+	@Override
+	public void configureProviderConfig(@NonNull ProviderConfig config) {
+		validateProviderConfig(this.importedProviderConfig, config);
+		this.config = NextBusConfig.fromProviderConfig(config);
+		this.importedProviderConfig = config;
+	}
+
+	/**
+	 * @return imported config (main app runtime) or config loaded once from resources (module app)
+	 */
+	@NonNull
+	public NextBusConfig getConfig() {
+		NextBusConfig config = this.config;
+		if (config == null) {
+			config = NextBusConfig.fromResources(requireContextCompat());
+			this.config = config;
+		}
+		return config;
+	}
+
+	/**
+	 * @return imported config (main app runtime) or NULL (module app)
+	 */
+	@Nullable
+	public NextBusConfig getImportedConfig() {
+		return this.importedProviderConfig == null ? null : this.config;
+	}
+
+	@NonNull
+	@Override
+	public ProviderConfig getProviderConfig() {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported;
+		}
+		final Context context = requireContextCompat();
+		return NextBusConfig.toProviderConfig(
+				NextBusConfig.withAreaFromResources(getConfig(), context),
+				getAuthority(),
+				context.getResources().getString(R.string.next_bus_for_poi_authority)
+		);
+	}
+
+	@Override
+	public synchronized void closeConfiguredRuntime() {
+		final NextBusDbHelper dbHelper = this.dbHelper;
+		if (dbHelper != null) {
+			dbHelper.close();
+		}
+		this.dbHelper = null;
+		this.storage = null;
+	}
+
+	@Nullable
+	private UriMatcher uriMatcher = null;
 
 	/**
 	 * Override if multiple {@link NextBusProvider} implementations in same app.
 	 */
 	@NonNull
-	private static UriMatcher getURIMATCHER(@NonNull Context context) {
+	private UriMatcher getURIMATCHER(@NonNull Context context) {
 		if (uriMatcher == null) {
-			uriMatcher = getNewUriMatcher(getAUTHORITY(context));
+			final String authority = getAUTHORITY(context);
+			final ProviderConfig imported = this.importedProviderConfig;
+			final UriMatcher newUriMatcher = imported == null
+					? getNewUriMatcher(authority)
+					: getNewImportedUriMatcher(authority, imported);
+			if (FeatureFlags.F_EXPORT_PROVIDER_CONFIG || imported != null) {
+				ProviderConfigContract.append(newUriMatcher, authority);
+			}
+			uriMatcher = newUriMatcher;
 		}
 		return uriMatcher;
 	}
 
 	@Nullable
-	private static String authority = null;
+	private String authority = null;
 
 	/**
 	 * Override if multiple {@link NextBusProvider} implementations in same app.
 	 */
 	@NonNull
-	private static String getAUTHORITY(@NonNull Context context) {
+	private String getAUTHORITY(@NonNull Context context) {
+		final ProviderConfig imported = this.importedProviderConfig;
+		if (imported != null) {
+			return imported.getAuthority();
+		}
 		if (authority == null) {
 			authority = context.getResources().getString(R.string.next_bus_authority);
 		}
@@ -142,359 +240,35 @@ public class NextBusProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static Uri authorityUri = null;
+	private Uri authorityUri = null;
 
 	/**
 	 * Override if multiple {@link NextBusProvider} implementations in same app.
 	 */
 	@NonNull
-	private static Uri getAUTHORITY_URI(@NonNull Context context) {
+	private Uri getAUTHORITY_URI(@NonNull Context context) {
 		if (authorityUri == null) {
 			authorityUri = UriUtils.newContentUri(getAUTHORITY(context));
 		}
 		return authorityUri;
 	}
 
-	@Nullable
-	private static String agencyTag = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
 	@NonNull
-	public static String getAGENCY_TAG(@NonNull Context context) {
-		if (agencyTag == null) {
-			agencyTag = context.getResources().getString(R.string.next_bus_agency_tag);
-		}
-		return agencyTag;
+	public String getAgencyTag() {
+		return getConfig().getAgencyTag();
 	}
 
 	@Nullable
-	private static Boolean usingStopCodeAsStopId = null;
+	private Boolean usingStopCodeAsStopId = null;
 
 	/**
 	 * Override if multiple {@link NextBusProvider} implementations in same app.
 	 */
-	private static boolean isUSING_STOP_CODE_AS_STOP_ID(@NonNull Context context) {
+	private boolean isUSING_STOP_CODE_AS_STOP_ID(@NonNull Context context) {
 		if (usingStopCodeAsStopId == null) {
 			usingStopCodeAsStopId = context.getResources().getBoolean(R.bool.next_bus_use_stop_code_as_stop_id);
 		}
 		return usingStopCodeAsStopId;
-	}
-
-	@Nullable
-	private static Boolean usingStopIdAsStopTag = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static boolean isUSING_STOP_ID_AS_STOP_TAG(@NonNull Context context) {
-		if (usingStopIdAsStopTag == null) {
-			usingStopIdAsStopTag = context.getResources().getBoolean(R.bool.next_bus_use_stop_id_as_stop_tag);
-		}
-		return usingStopIdAsStopTag;
-	}
-
-	@Nullable
-	private static String textLanguageCode = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getTEXT_LANGUAGE_CODE(@NonNull Context context) {
-		if (textLanguageCode == null) {
-			textLanguageCode = context.getResources().getString(R.string.next_bus_messages_text_language_code);
-		}
-		return textLanguageCode;
-	}
-
-	@Nullable
-	private static String textSecondaryLanguageCode = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getTEXT_SECONDARY_LANGUAGE_CODE(@NonNull Context context) {
-		if (textSecondaryLanguageCode == null) {
-			textSecondaryLanguageCode = context.getResources().getString(R.string.next_bus_messages_text_secondary_language_code);
-		}
-		return textSecondaryLanguageCode;
-	}
-
-	@Nullable
-	private static String textBoldWords = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getTEXT_BOLD_WORDS(@NonNull Context context) {
-		if (textBoldWords == null) {
-			textBoldWords = context.getResources().getString(R.string.next_bus_messages_text_bold_words);
-		}
-		return textBoldWords;
-	}
-
-	@Nullable
-	private static String textSecondaryBoldWords = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static String getTEXT_SECONDARY_BOLD_WORDS(@NonNull Context context) {
-		if (textSecondaryBoldWords == null) {
-			textSecondaryBoldWords = context.getResources().getString(R.string.next_bus_messages_text_secondary_bold_words);
-		}
-		return textSecondaryBoldWords;
-	}
-
-	@Nullable
-	private static Boolean appendHeadSignValueToRouteTag = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	public static boolean isAPPEND_HEAD_SIGN_VALUE_TO_ROUTE_TAG(@NonNull Context context) {
-		if (appendHeadSignValueToRouteTag == null) {
-			appendHeadSignValueToRouteTag = context.getResources().getBoolean(R.bool.next_bus_route_tag_append_headsign_value);
-		}
-		return appendHeadSignValueToRouteTag;
-	}
-
-	@Nullable
-	private static java.util.List<String> routeTagHeadSignValueReplaceFrom = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getROUTE_TAG_HEAD_SIGN_VALUE_REPLACE_FROM(@NonNull Context context) {
-		if (routeTagHeadSignValueReplaceFrom == null) {
-			routeTagHeadSignValueReplaceFrom = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_route_tag_headsign_values_replace_from));
-		}
-		return routeTagHeadSignValueReplaceFrom;
-	}
-
-	@Nullable
-	private static java.util.List<String> routeTagHeadSignValueReplaceTo = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getROUTE_TAG_HEAD_SIGN_VALUE_REPLACE_TO(@NonNull Context context) {
-		if (routeTagHeadSignValueReplaceTo == null) {
-			routeTagHeadSignValueReplaceTo = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_route_tag_headsign_values_replace_to));
-		}
-		return routeTagHeadSignValueReplaceTo;
-	}
-
-	@Nullable
-	private static java.util.List<String> stopTagCleanRegex = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSTOP_TAG_CLEAN_REGEX(@NonNull Context context) {
-		if (stopTagCleanRegex == null) {
-			stopTagCleanRegex = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_stop_tag_clean_regex));
-		}
-		return stopTagCleanRegex;
-	}
-
-	@Nullable
-	private static java.util.List<String> stopTagCleanReplacement = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSTOP_TAG_CLEAN_REPLACEMENT(@NonNull Context context) {
-		if (stopTagCleanReplacement == null) {
-			stopTagCleanReplacement = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_stop_tag_clean_replacement));
-		}
-		return stopTagCleanReplacement;
-	}
-
-	@Nullable
-	private static Boolean scheduleHeadSignCleanStreetTypes = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static boolean isSCHEDULE_HEAD_SIGN_CLEAN_STREET_TYPES(@NonNull Context context) {
-		if (scheduleHeadSignCleanStreetTypes == null) {
-			scheduleHeadSignCleanStreetTypes = context.getResources().getBoolean(R.bool.next_bus_schedule_head_sign_clean_street_types);
-		}
-		return scheduleHeadSignCleanStreetTypes;
-	}
-
-	@Nullable
-	private static Boolean scheduleHeadSignCleanStreetTypesFrCa = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static boolean isSCHEDULE_HEAD_SIGN_CLEAN_STREET_TYPES_FR_CA(@NonNull Context context) {
-		if (scheduleHeadSignCleanStreetTypesFrCa == null) {
-			scheduleHeadSignCleanStreetTypesFrCa = context.getResources().getBoolean(R.bool.next_bus_schedule_head_sign_clean_street_types_fr_ca);
-		}
-		return scheduleHeadSignCleanStreetTypesFrCa;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadSignCleanRegex = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_CLEAN_REGEX(@NonNull Context context) {
-		if (scheduleHeadSignCleanRegex == null) {
-			scheduleHeadSignCleanRegex = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_schedule_head_sign_clean_regex));
-		}
-		return scheduleHeadSignCleanRegex;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadSignCleanReplacement = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_CLEAN_REPLACEMENT(@NonNull Context context) {
-		if (scheduleHeadSignCleanReplacement == null) {
-			scheduleHeadSignCleanReplacement = Arrays.asList(context.getResources().getStringArray(R.array.next_bus_schedule_head_sign_clean_replacement));
-		}
-		return scheduleHeadSignCleanReplacement;
-	}
-
-	private static int scheduleHeadSignUseDirectionTitle = -1;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static int getSCHEDULE_HEAD_SIGN_USE_DIRECTION_TITLE(@NonNull Context context) {
-		if (scheduleHeadSignUseDirectionTitle < 0) {
-			scheduleHeadSignUseDirectionTitle = context.getResources().getInteger(R.integer.next_bus_schedule_head_sign_use_direction_title);
-		}
-		return scheduleHeadSignUseDirectionTitle;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadSignDirectionTitleRegex = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_DIRECTION_TITLE_REGEX(@NonNull Context context) {
-		if (scheduleHeadSignDirectionTitleRegex == null) {
-			scheduleHeadSignDirectionTitleRegex = Arrays.asList(context.getResources()
-					.getStringArray(R.array.next_bus_schedule_head_sign_direction_title_regex));
-		}
-		return scheduleHeadSignDirectionTitleRegex;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadSignDirectionTitleReplacement = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_DIRECTION_TITLE_REPLACEMENT(@NonNull Context context) {
-		if (scheduleHeadSignDirectionTitleReplacement == null) {
-			scheduleHeadSignDirectionTitleReplacement = Arrays.asList(context.getResources().getStringArray(
-					R.array.next_bus_schedule_head_sign_direction_title_replacement));
-		}
-		return scheduleHeadSignDirectionTitleReplacement;
-	}
-
-	private static int scheduleHeadSignUsePredictionsDirTitleBecauseNoPredictions = -1;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static int getSCHEDULE_HEAD_SIGN_USE_PREDICTIONS_DIR_TITLE_BECAUSE_NO_PREDICTIONS(@NonNull Context context) {
-		if (scheduleHeadSignUsePredictionsDirTitleBecauseNoPredictions < 0) {
-			scheduleHeadSignUsePredictionsDirTitleBecauseNoPredictions = context.getResources().getInteger(
-					R.integer.next_bus_schedule_head_sign_use_predictions_dir_title_because_no_predictions);
-		}
-		return scheduleHeadSignUsePredictionsDirTitleBecauseNoPredictions;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_PREDICTIONS_DIR_TITLE_BECAUSE_NO_PREDICTIONS_REGEX(@NonNull Context context) {
-		if (scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex == null) {
-			scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex = Arrays.asList(context.getResources().getStringArray(
-					R.array.next_bus_schedule_head_sign_predictions_dir_title_because_no_predictions_regex));
-		}
-		return scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex;
-	}
-
-	@Nullable
-	private static java.util.List<String> scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsReplacement = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	@NonNull
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_PREDICTIONS_DIR_TITLE_BECAUSE_NO_PREDICTIONS_REPLACEMENT(@NonNull Context context) {
-		if (scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsReplacement == null) {
-			scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsReplacement = Arrays.asList(context.getResources().getStringArray(
-					R.array.next_bus_schedule_head_sign_predictions_dir_title_because_no_predictions_replacement));
-		}
-		return scheduleHeadSignPredictionsDirTitleBecauseNoPredictionsReplacement;
-	}
-
-	private static int scheduleHeadSignUsePredictionsRouteTitle = -1;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static int getSCHEDULE_HEAD_SIGN_USE_PREDICTIONS_ROUTE_TITLE(@NonNull Context context) {
-		if (scheduleHeadSignUsePredictionsRouteTitle < 0) {
-			scheduleHeadSignUsePredictionsRouteTitle = context.getResources().getInteger(R.integer.next_bus_schedule_head_sign_use_predictions_route_title);
-		}
-		return scheduleHeadSignUsePredictionsRouteTitle;
-	}
-
-	private static java.util.List<String> scheduleHeadSignPredictionsRouteTitleRegex = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_PREDICTIONS_ROUTE_TITLE_REGEX(@NonNull Context context) {
-		if (scheduleHeadSignPredictionsRouteTitleRegex == null) {
-			scheduleHeadSignPredictionsRouteTitleRegex = Arrays.asList(context.getResources().getStringArray(
-					R.array.next_bus_schedule_head_sign_predictions_route_title_regex));
-		}
-		return scheduleHeadSignPredictionsRouteTitleRegex;
-	}
-
-	private static java.util.List<String> scheduleHeadSignPredictionsRouteTitleReplacement = null;
-
-	/**
-	 * Override if multiple {@link NextBusProvider} implementations in same app.
-	 */
-	private static java.util.List<String> getSCHEDULE_HEAD_SIGN_PREDICTIONS_ROUTE_TITLE_REPLACEMENT(@NonNull Context context) {
-		if (scheduleHeadSignPredictionsRouteTitleReplacement == null) {
-			scheduleHeadSignPredictionsRouteTitleReplacement = Arrays.asList(context.getResources().getStringArray(
-					R.array.next_bus_schedule_head_sign_predictions_route_title_replacement));
-		}
-		return scheduleHeadSignPredictionsRouteTitleReplacement;
 	}
 
 	@Nullable
@@ -541,6 +315,14 @@ public class NextBusProvider extends MTContentProvider implements
 		return VehicleLocationProvider.deleteAllCachedVehicleLocations(this);
 	}
 
+	@NonNull
+	private final Object vehicleLocationUpdateLock = new Object();
+
+	@NonNull
+	public Object getVehicleLocationUpdateLock() {
+		return this.vehicleLocationUpdateLock;
+	}
+
 	@Override
 	public boolean purgeUselessCachedVehicleLocations() {
 		return VehicleLocationProvider.purgeUselessCachedVehicleLocations(this);
@@ -565,28 +347,27 @@ public class NextBusProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public ServiceUpdates getCachedServiceUpdates(@NonNull ServiceUpdateProviderContract.Filter serviceUpdateFilter) {
-		final Context context = requireContextCompat();
 		if (serviceUpdateFilter.getPoi() instanceof RouteDirectionStop) {
-			return getCachedServiceUpdates(context, (RouteDirectionStop) serviceUpdateFilter.getPoi());
+			return getCachedServiceUpdates((RouteDirectionStop) serviceUpdateFilter.getPoi());
 		} else if (serviceUpdateFilter.getRouteDirection() != null) { // depends on agency routeTag: Toronto TTC: YES, Laval STL: NO
-			return getCachedServiceUpdates(context, serviceUpdateFilter.getRouteDirection());
+			return getCachedServiceUpdates(serviceUpdateFilter.getRouteDirection());
 		} else if (serviceUpdateFilter.getRoute() != null) { // depends on agency routeTag: Toronto TTC: YES, Laval STL: NO
-			return getCachedServiceUpdates(context, serviceUpdateFilter.getRoute());
+			return getCachedServiceUpdates(serviceUpdateFilter.getRoute());
 		} else {
 			MTLog.w(this, "getCachedServiceUpdates() > no service update (poi null or not RDS or no route)");
 			return null;
 		}
 	}
 
-	private ServiceUpdates getCachedServiceUpdates(@NonNull Context context, @NonNull RouteDirectionStop rds) {
-		final Map<String, String> targetUUIDs = getServiceUpdateTargetUUIDs(context, rds);
+	private ServiceUpdates getCachedServiceUpdates(@NonNull RouteDirectionStop rds) {
+		final Map<String, String> targetUUIDs = getServiceUpdateTargetUUIDs(rds);
 		ServiceUpdates cachedServiceUpdates = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, targetUUIDs.keySet());
 		enhanceRDServiceUpdateForStop(cachedServiceUpdates, targetUUIDs);
 		return cachedServiceUpdates;
 	}
 
-	private ServiceUpdates getCachedServiceUpdates(@NonNull Context context, @NonNull RouteDirection rd) {
-		final Map<String, String> targetUUIDs = getServiceUpdateTargetUUIDs(context, rd);
+	private ServiceUpdates getCachedServiceUpdates(@NonNull RouteDirection rd) {
+		final Map<String, String> targetUUIDs = getServiceUpdateTargetUUIDs(rd);
 		ServiceUpdates cachedServiceUpdates = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, targetUUIDs.keySet());
 		enhanceRDServiceUpdateForStop(cachedServiceUpdates, targetUUIDs);
 		// if (org.mtransit.android.commons.Constants.DEBUG) {
@@ -600,8 +381,8 @@ public class NextBusProvider extends MTContentProvider implements
 		return cachedServiceUpdates;
 	}
 
-	private ServiceUpdates getCachedServiceUpdates(@NonNull Context context, @NonNull Route route) {
-		final Map<String, String> targetUUIDs = getServiceUpdateTargetUUIDs(context, route);
+	private ServiceUpdates getCachedServiceUpdates(@NonNull Route route) {
+		final Map<String, String> targetUUIDs = getServiceUpdateTargetUUIDs(route);
 		ServiceUpdates cachedServiceUpdates = ServiceUpdateProviderExtKt.getCachedServiceUpdatesS(this, targetUUIDs.keySet());
 		enhanceRDServiceUpdateForStop(cachedServiceUpdates, targetUUIDs);
 		// if (org.mtransit.android.commons.Constants.DEBUG) {
@@ -631,25 +412,25 @@ public class NextBusProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private Map<String, String> getServiceUpdateTargetUUIDs(@NonNull Context context, @NonNull RouteDirectionStop rds) {
+	private Map<String, String> getServiceUpdateTargetUUIDs(@NonNull RouteDirectionStop rds) {
 		final HashMap<String, String> targetUUIDs = new HashMap<>();
-		final String agencyTag = getAGENCY_TAG(context);
+		final String agencyTag = getAgencyTag();
 		targetUUIDs.put(getAgencyTargetUUID(agencyTag), rds.getAuthority());
-		if (!isAPPEND_HEAD_SIGN_VALUE_TO_ROUTE_TAG(requireContextCompat())) {
+		if (!getConfig().getAppendHeadSignValueToRouteTag()) {
 			targetUUIDs.put(getAgencyRouteTagTargetUUID(agencyTag, getRouteTag(rds.getRoute(), null)), rds.getRoute().getUUID());
 		} else { // STLaval
 			targetUUIDs.put(getAgencyRouteTagTargetUUID(agencyTag, getRouteTag(rds)), rds.getRouteDirectionUUID());
 		}
-		targetUUIDs.put(getAgencyRouteStopTagTargetUUID(context, rds), rds.getUUID());
+		targetUUIDs.put(getAgencyRouteStopTagTargetUUID(rds), rds.getUUID());
 		return targetUUIDs;
 	}
 
 	@NonNull
-	private Map<String, String> getServiceUpdateTargetUUIDs(@NonNull Context context, @NonNull RouteDirection rd) {
+	private Map<String, String> getServiceUpdateTargetUUIDs(@NonNull RouteDirection rd) {
 		final HashMap<String, String> targetUUIDs = new HashMap<>();
-		final String agencyTag = getAGENCY_TAG(context);
+		final String agencyTag = getAgencyTag();
 		targetUUIDs.put(getAgencyTargetUUID(agencyTag), rd.getAuthority());
-		if (!isAPPEND_HEAD_SIGN_VALUE_TO_ROUTE_TAG(context)) {
+		if (!getConfig().getAppendHeadSignValueToRouteTag()) {
 			targetUUIDs.put(getAgencyRouteTagTargetUUID(agencyTag, getRouteTag(rd.getRoute(), null)), rd.getRoute().getUUID());
 		} else { // STLaval
 			targetUUIDs.put(getAgencyRouteTagTargetUUID(agencyTag, getRouteTag(rd)), rd.getUUID());
@@ -658,18 +439,18 @@ public class NextBusProvider extends MTContentProvider implements
 	}
 
 	@NonNull
-	private Map<String, String> getServiceUpdateTargetUUIDs(@NonNull Context context, @NonNull Route route) {
+	private Map<String, String> getServiceUpdateTargetUUIDs(@NonNull Route route) {
 		final HashMap<String, String> targetUUIDs = new HashMap<>();
-		final String agencyTag = getAGENCY_TAG(context);
+		final String agencyTag = getAgencyTag();
 		targetUUIDs.put(getAgencyTargetUUID(agencyTag), route.getAuthority());
-		if (!isAPPEND_HEAD_SIGN_VALUE_TO_ROUTE_TAG(requireContextCompat())) {
+		if (!getConfig().getAppendHeadSignValueToRouteTag()) {
 			targetUUIDs.put(getAgencyRouteTagTargetUUID(agencyTag, getRouteTag(route, null)), route.getUUID());
 		} // ELSE // STLaval
 		return targetUUIDs;
 	}
 
-	private String getAgencyRouteStopTagTargetUUID(@NonNull Context context, @NonNull RouteDirectionStop rds) {
-		return getAgencyRouteStopTagTargetUUID(getAGENCY_TAG(context), getRouteTag(rds), getStopTag(rds));
+	private String getAgencyRouteStopTagTargetUUID(@NonNull RouteDirectionStop rds) {
+		return getAgencyRouteStopTagTargetUUID(getAgencyTag(), getRouteTag(rds), getStopTag(rds));
 	}
 
 	@NonNull
@@ -686,18 +467,20 @@ public class NextBusProvider extends MTContentProvider implements
 	public String getRouteTag(@NonNull Route route, @Nullable Direction direction) {
 		final StringBuilder sb = new StringBuilder();
 		sb.append(route.getShortName());
-		final Context context = requireContextCompat();
-		if (direction != null && isAPPEND_HEAD_SIGN_VALUE_TO_ROUTE_TAG(context)) { // STLaval
-			sb.append(geRouteTagDirectionHeadSignValue(context, direction));
+		final NextBusConfig config = getConfig();
+		if (direction != null && config.getAppendHeadSignValueToRouteTag()) { // STLaval
+			sb.append(geRouteTagDirectionHeadSignValue(config, direction));
 		}
 		return sb.toString();
 	}
 
-	private String geRouteTagDirectionHeadSignValue(@NonNull Context context, @NonNull Direction direction) {
+	private String geRouteTagDirectionHeadSignValue(@NonNull NextBusConfig config, @NonNull Direction direction) {
 		String deadSingValue = direction.getHeadsignValue();
-		for (int i = 0; i < getROUTE_TAG_HEAD_SIGN_VALUE_REPLACE_FROM(context).size(); i++) {
-			if (getROUTE_TAG_HEAD_SIGN_VALUE_REPLACE_FROM(context).get(i).equals(deadSingValue)) {
-				deadSingValue = getROUTE_TAG_HEAD_SIGN_VALUE_REPLACE_TO(context).get(i);
+		final List<String> replaceFrom = config.getRouteTagHeadSignValueReplaceFrom();
+		final List<String> replaceTo = config.getRouteTagHeadSignValueReplaceTo();
+		for (int i = 0; i < replaceFrom.size(); i++) {
+			if (replaceFrom.get(i).equals(deadSingValue)) {
+				deadSingValue = replaceTo.get(i);
 			}
 		}
 		return deadSingValue;
@@ -710,7 +493,7 @@ public class NextBusProvider extends MTContentProvider implements
 
 	@NonNull
 	private String getStopTag(@NonNull Stop stop) {
-		if (isUSING_STOP_ID_AS_STOP_TAG(requireContextCompat())) {
+		if (getConfig().getUseStopIdAsStopTag()) {
 			return String.valueOf(stop.getId());
 		}
 		return stop.getCode();
@@ -726,14 +509,12 @@ public class NextBusProvider extends MTContentProvider implements
 
 	@NonNull
 	private String cleanStopTag(@NonNull String stopTag) {
-		final Context context = requireContextCompat();
-		for (int i = 0; i < getSTOP_TAG_CLEAN_REGEX(context).size(); i++) {
+		final NextBusConfig config = getConfig();
+		final List<String> cleanRegex = config.getStopTagCleanRegex();
+		final List<String> cleanReplacement = config.getStopTagCleanReplacement();
+		for (int i = 0; i < cleanRegex.size(); i++) {
 			try {
-				stopTag = new Cleaner(
-						getSTOP_TAG_CLEAN_REGEX(context).get(i),
-						getSTOP_TAG_CLEAN_REPLACEMENT(context).get(i),
-						true
-				).clean(stopTag);
+				stopTag = new Cleaner(cleanRegex.get(i), cleanReplacement.get(i), true).clean(stopTag);
 			} catch (Exception e) {
 				MTLog.w(this, e, "Error while cleaning stop tag %s for %s cleaning configuration!", stopTag, i);
 			}
@@ -780,7 +561,8 @@ public class NextBusProvider extends MTContentProvider implements
 			synchronized (this) {
 				storage = this.storage;
 				if (storage == null) {
-					storage = new NextBusStorage(context.getApplicationContext());
+					final ProviderConfig imported = this.importedProviderConfig;
+					storage = new NextBusStorage(context.getApplicationContext(), imported == null ? null : imported.getAuthorityStoragePrefix());
 					this.storage = storage;
 				}
 			}
@@ -791,22 +573,21 @@ public class NextBusProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public ServiceUpdates getNewServiceUpdates(@NonNull ServiceUpdateProviderContract.Filter serviceUpdateFilter) {
-		final Context context = requireContextCompat();
 		if (serviceUpdateFilter.getPoi() instanceof RouteDirectionStop) {
-			return getNewServiceUpdates(context, (RouteDirectionStop) serviceUpdateFilter.getPoi(), serviceUpdateFilter.isInFocusOrDefault());
+			return getNewServiceUpdates((RouteDirectionStop) serviceUpdateFilter.getPoi(), serviceUpdateFilter.isInFocusOrDefault());
 		} else if (serviceUpdateFilter.getRouteDirection() != null) { // depends on agency routeTag: Toronto TTC: YES, Laval STL: NO
-			return getNewServiceUpdates(context, serviceUpdateFilter.getRouteDirection(), serviceUpdateFilter.isInFocusOrDefault());
+			return getNewServiceUpdates(serviceUpdateFilter.getRouteDirection(), serviceUpdateFilter.isInFocusOrDefault());
 		} else if (serviceUpdateFilter.getRoute() != null) { // depends on agency routeTag: Toronto TTC: YES, Laval STL: NO
-			return getNewServiceUpdates(context, serviceUpdateFilter.getRoute(), serviceUpdateFilter.isInFocusOrDefault());
+			return getNewServiceUpdates(serviceUpdateFilter.getRoute(), serviceUpdateFilter.isInFocusOrDefault());
 		} else {
 			MTLog.w(this, "getNewServiceUpdates() > no service update (poi null or not RDS or no route)");
 			return null;
 		}
 	}
 
-	private ServiceUpdates getNewServiceUpdates(@NonNull Context context, @NonNull RouteDirectionStop rds, boolean inFocus) {
+	private ServiceUpdates getNewServiceUpdates(@NonNull RouteDirectionStop rds, boolean inFocus) {
 		updateAgencyServiceUpdateDataIfRequired(requireContextCompat(), inFocus);
-		ServiceUpdates cachedServiceUpdates = getCachedServiceUpdates(context, rds);
+		ServiceUpdates cachedServiceUpdates = getCachedServiceUpdates(rds);
 		if (CollectionUtils.getSize(cachedServiceUpdates) == 0) {
 			cachedServiceUpdates = makeServiceUpdateNoneList(this, rds, AGENCY_SOURCE_ID);
 			enhanceRDServiceUpdateForStop(cachedServiceUpdates, Collections.emptyMap());
@@ -814,9 +595,9 @@ public class NextBusProvider extends MTContentProvider implements
 		return cachedServiceUpdates;
 	}
 
-	private ServiceUpdates getNewServiceUpdates(@NonNull Context context, @NonNull RouteDirection rd, boolean inFocus) {
+	private ServiceUpdates getNewServiceUpdates(@NonNull RouteDirection rd, boolean inFocus) {
 		updateAgencyServiceUpdateDataIfRequired(requireContextCompat(), inFocus);
-		ServiceUpdates cachedServiceUpdates = getCachedServiceUpdates(context, rd);
+		ServiceUpdates cachedServiceUpdates = getCachedServiceUpdates(rd);
 		if (CollectionUtils.getSize(cachedServiceUpdates) == 0) {
 			cachedServiceUpdates = makeServiceUpdateNoneList(this, rd, AGENCY_SOURCE_ID);
 			enhanceRDServiceUpdateForStop(cachedServiceUpdates, Collections.emptyMap());
@@ -824,9 +605,9 @@ public class NextBusProvider extends MTContentProvider implements
 		return cachedServiceUpdates;
 	}
 
-	private ServiceUpdates getNewServiceUpdates(@NonNull Context context, @NonNull Route route, boolean inFocus) {
+	private ServiceUpdates getNewServiceUpdates(@NonNull Route route, boolean inFocus) {
 		updateAgencyServiceUpdateDataIfRequired(requireContextCompat(), inFocus);
-		ServiceUpdates cachedServiceUpdates = getCachedServiceUpdates(context, route);
+		ServiceUpdates cachedServiceUpdates = getCachedServiceUpdates(route);
 		if (CollectionUtils.getSize(cachedServiceUpdates) == 0) {
 			cachedServiceUpdates = makeServiceUpdateNoneList(this, route, AGENCY_SOURCE_ID);
 			enhanceRDServiceUpdateForStop(cachedServiceUpdates, Collections.emptyMap());
@@ -887,7 +668,7 @@ public class NextBusProvider extends MTContentProvider implements
 		synchronized (this) {
 			okHttpClient = this.okHttpClient;
 			if (okHttpClient == null) {
-				okHttpClient =  NetworkUtils.makeNewOkHttpClientWithInterceptor(context);
+				okHttpClient = NetworkUtils.makeNewOkHttpClientWithInterceptor(context);
 				this.okHttpClient = okHttpClient;
 			}
 		}
@@ -898,16 +679,16 @@ public class NextBusProvider extends MTContentProvider implements
 	// private static final String AGENCY_URL_PART_1_BEFORE_AGENCY_TAG = "https://retro.umoiq.com/service/publicJSONFeed?command=messages&a=";
 	private static final String AGENCY_URL_PART_1_BEFORE_AGENCY_TAG = "https://retro.umoiq.com/service/publicXMLFeed?command=messages&a=";
 
-	private static String getAgencyUrlString(@NonNull Context context) {
-		return AGENCY_URL_PART_1_BEFORE_AGENCY_TAG + //
-				getAGENCY_TAG(context) //
+	private String getAgencyUrlString() {
+		return AGENCY_URL_PART_1_BEFORE_AGENCY_TAG +
+				getAgencyTag()
 				;
 	}
 
 	@Nullable
 	private ServiceUpdates loadAgencyServiceUpdateDataFromWWW(@NonNull Context context) {
 		try {
-			final String urlString = getAgencyUrlString(context);
+			final String urlString = getAgencyUrlString();
 			MTLog.i(this, "Loading from '%s'...", urlString);
 			final String sourceLabel = SourceUtils.getSourceLabel(AGENCY_URL_PART_1_BEFORE_AGENCY_TAG);
 			final Request urlRequest = new Request.Builder().url(urlString).build();
@@ -918,16 +699,17 @@ public class NextBusProvider extends MTContentProvider implements
 					final SAXParserFactory spf = SAXParserFactory.newInstance();
 					final SAXParser sp = spf.newSAXParser();
 					final XMLReader xr = sp.getXMLReader();
+					final NextBusConfig config = getConfig();
 					final NextBusMessagesDataHandler handler = new NextBusMessagesDataHandler(
 							this,
 							sourceLabel,
 							newLastUpdateInMs,
-							getAGENCY_TAG(context),
+							config.getAgencyTag(),
 							getServiceUpdateMaxValidityInMs(),
-							getTEXT_LANGUAGE_CODE(context),
-							getTEXT_SECONDARY_LANGUAGE_CODE(context),
-							getTEXT_BOLD_WORDS(context),
-							getTEXT_SECONDARY_BOLD_WORDS(context)
+							config.getMessagesTextLanguageCode(),
+							config.getMessagesTextSecondaryLanguageCode(),
+							config.getMessagesTextBoldWords(),
+							config.getMessagesTextSecondaryBoldWords()
 					);
 					xr.setContentHandler(handler);
 					xr.parse(new InputSource(response.body().byteStream()));
@@ -969,7 +751,7 @@ public class NextBusProvider extends MTContentProvider implements
 	}
 
 	@Nullable
-	private static String serviceUpdateLanguage = null;
+	private String serviceUpdateLanguage = null;
 
 	@NonNull
 	@Override
@@ -977,9 +759,9 @@ public class NextBusProvider extends MTContentProvider implements
 		if (serviceUpdateLanguage == null) {
 			String newServiceUpdateLanguage = Locale.ENGLISH.getLanguage();
 			if (LocaleUtils.isFR()) {
-				final Context context = requireContextCompat();
-				if (getTEXT_LANGUAGE_CODE(context).contains(Locale.FRENCH.getLanguage())
-						|| getTEXT_SECONDARY_LANGUAGE_CODE(context).contains(Locale.FRENCH.getLanguage())) {
+				final NextBusConfig config = getConfig();
+				if (config.getMessagesTextLanguageCode().contains(Locale.FRENCH.getLanguage())
+						|| config.getMessagesTextSecondaryLanguageCode().contains(Locale.FRENCH.getLanguage())) {
 					newServiceUpdateLanguage = Locale.FRENCH.getLanguage();
 				}
 			}
@@ -1002,7 +784,7 @@ public class NextBusProvider extends MTContentProvider implements
 		}
 		final ScheduleStatusFilter scheduleStatusFilter = (ScheduleStatusFilter) statusFilter;
 		final RouteDirectionStop rds = scheduleStatusFilter.getRouteDirectionStop();
-		final String targetUUID = getAgencyRouteStopTagTargetUUID(requireContextCompat(), rds);
+		final String targetUUID = getAgencyRouteStopTagTargetUUID(rds);
 		final POIStatus cachedStatus = StatusProvider.getCachedStatusS(this, targetUUID);
 		if (cachedStatus != null) {
 			cachedStatus.setTargetUUID(rds.getUUID()); // target RDS UUID instead of custom NextBus Route & Stop tags
@@ -1055,10 +837,10 @@ public class NextBusProvider extends MTContentProvider implements
 	private static final String PREDICTION_URL_PART_2_BEFORE_STOP_ID = "&stopId=";
 
 	@NonNull
-	private static String getPredictionUrlString(@NonNull Context context, @NonNull String stopId) {
+	private String getPredictionUrlString(@NonNull String stopId) {
 		return
 				PREDICTION_URL_PART_1_BEFORE_AGENCY_TAG + //
-						getAGENCY_TAG(context) + //
+						getAgencyTag() + //
 						PREDICTION_URL_PART_2_BEFORE_STOP_ID + //
 						stopId //
 				;
@@ -1067,7 +849,7 @@ public class NextBusProvider extends MTContentProvider implements
 	private void loadPredictionsFromWWW(@NonNull Context context, @NonNull RouteDirectionStop rds) {
 		try {
 			final String stopId = getStopId(rds);
-			final String urlString = getPredictionUrlString(context, stopId);
+			final String urlString = getPredictionUrlString(stopId);
 			final String sourceLabel = SourceUtils.getSourceLabel(PREDICTION_URL_PART_1_BEFORE_AGENCY_TAG);
 			MTLog.i(this, "Loading from '%s'...", urlString);
 			final Request urlRequest = new Request.Builder().url(urlString).build();
@@ -1120,7 +902,7 @@ public class NextBusProvider extends MTContentProvider implements
 	@Nullable
 	private NextBusDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private int currentDbVersion = -1;
 
 	@NonNull
 	private NextBusDbHelper getDBHelper(@NonNull Context context) {
@@ -1145,7 +927,7 @@ public class NextBusProvider extends MTContentProvider implements
 	 * Override if multiple {@link NextBusProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return NextBusDbHelper.getDbVersion(requireContextCompat());
+		return NextBusDbHelper.getNextBusDbVersion(requireContextCompat());
 	}
 
 	/**
@@ -1153,7 +935,9 @@ public class NextBusProvider extends MTContentProvider implements
 	 */
 	@NonNull
 	public NextBusDbHelper getNewDbHelper(@NonNull Context context) {
-		return new NextBusDbHelper(context.getApplicationContext(), getStorage(context));
+		final ProviderConfig imported = this.importedProviderConfig;
+		return new NextBusDbHelper(context.getApplicationContext(), getStorage(context),
+				imported == null ? null : imported.getAuthorityStoragePrefix());
 	}
 
 	@NonNull
@@ -1194,6 +978,9 @@ public class NextBusProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public Cursor queryMT(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return getProviderConfig().toCursor();
+		}
 		Cursor cursor = ServiceUpdateProvider.queryS(this, uri, selection);
 		if (cursor != null) {
 			return cursor;
@@ -1212,6 +999,9 @@ public class NextBusProvider extends MTContentProvider implements
 	@Nullable
 	@Override
 	public String getTypeMT(@NonNull Uri uri) {
+		if (getURI_MATCHER().match(uri) == ContentProviderConstants.CONFIG) {
+			return ProviderConfigContract.MIME_TYPE;
+		}
 		String type = ServiceUpdateProvider.getTypeS(this, uri);
 		if (type != null) {
 			return type;
@@ -1290,6 +1080,7 @@ public class NextBusProvider extends MTContentProvider implements
 		private final HashMap<String, Schedule> statuses = new HashMap<>();
 
 		private final NextBusProvider provider;
+		private final NextBusConfig config;
 		private final String agencyTag;
 		@Nullable
 		private final String sourceLabel;
@@ -1299,7 +1090,8 @@ public class NextBusProvider extends MTContentProvider implements
 
 		NextBusPredictionsDataHandler(@NonNull NextBusProvider provider, @Nullable String sourceLabel, long lastUpdateInMs, @NonNull String localTimeZoneId) {
 			this.provider = provider;
-			this.agencyTag = NextBusProvider.getAGENCY_TAG(this.provider.requireContextCompat());
+			this.agencyTag = this.provider.getAgencyTag();
+			this.config = this.provider.getConfig();
 			this.sourceLabel = sourceLabel;
 			this.lastUpdateInMs = lastUpdateInMs;
 			this.localTimeZoneId = localTimeZoneId;
@@ -1418,20 +1210,19 @@ public class NextBusProvider extends MTContentProvider implements
 
 		private String cleanTripHeadSign(String tripHeadSign) {
 			try {
-				final Context context = this.provider.requireContextCompat();
-				if (isSCHEDULE_HEAD_SIGN_CLEAN_STREET_TYPES(context)) {
+				if (this.config.getScheduleHeadSignCleanStreetTypes()) {
 					tripHeadSign = CleanUtils.cleanStreetTypes(tripHeadSign);
 				}
 				Locale locale = Locale.ENGLISH;
-				if (isSCHEDULE_HEAD_SIGN_CLEAN_STREET_TYPES_FR_CA(context)) {
+				if (this.config.getScheduleHeadSignCleanStreetTypesFrCa()) {
 					tripHeadSign = CleanUtils.cleanStreetTypesFRCA(tripHeadSign);
 					locale = Locale.FRENCH;
 				}
-				for (int c = 0; c < getSCHEDULE_HEAD_SIGN_CLEAN_REGEX(context).size(); c++) {
+				for (int c = 0; c < this.config.getScheduleHeadSignCleanRegex().size(); c++) {
 					try {
 						tripHeadSign = new Cleaner(
-								getSCHEDULE_HEAD_SIGN_CLEAN_REGEX(context).get(c),
-								getSCHEDULE_HEAD_SIGN_CLEAN_REPLACEMENT(context).get(c),
+								this.config.getScheduleHeadSignCleanRegex().get(c),
+								this.config.getScheduleHeadSignCleanReplacement().get(c),
 								true
 						).clean(tripHeadSign);
 					} catch (Exception e) {
@@ -1450,10 +1241,9 @@ public class NextBusProvider extends MTContentProvider implements
 		}
 
 		private String getTripHeadSign(String routeTitle, String dirTitleBecauseNoPredictions, String directionTitle) {
-			final Context context = this.provider.requireContextCompat();
-			int useDirectionTitle = getSCHEDULE_HEAD_SIGN_USE_DIRECTION_TITLE(context);
-			int usePredictionsRouteTitle = getSCHEDULE_HEAD_SIGN_USE_PREDICTIONS_ROUTE_TITLE(context);
-			int usePredictionsDirTitleBecauseNoPredictions = getSCHEDULE_HEAD_SIGN_USE_PREDICTIONS_DIR_TITLE_BECAUSE_NO_PREDICTIONS(context);
+			int useDirectionTitle = this.config.getScheduleHeadSignUseDirectionTitle();
+			int usePredictionsRouteTitle = this.config.getScheduleHeadSignUsePredictionsRouteTitle();
+			int usePredictionsDirTitleBecauseNoPredictions = this.config.getScheduleHeadSignUsePredictionsDirTitleBecauseNoPredictions();
 			for (int i = 1; i <= 3; i++) {
 				if (useDirectionTitle == i) {
 					if (!TextUtils.isEmpty(directionTitle)) {
@@ -1474,12 +1264,11 @@ public class NextBusProvider extends MTContentProvider implements
 		}
 
 		private String cleanDirTitleBecauseNoPredictions(String dirTitleBecauseNoPredictions) {
-			final Context context = this.provider.requireContextCompat();
-			for (int c = 0; c < getSCHEDULE_HEAD_SIGN_PREDICTIONS_DIR_TITLE_BECAUSE_NO_PREDICTIONS_REGEX(context).size(); c++) {
+			for (int c = 0; c < this.config.getScheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex().size(); c++) {
 				try {
 					dirTitleBecauseNoPredictions = new Cleaner(
-							getSCHEDULE_HEAD_SIGN_PREDICTIONS_DIR_TITLE_BECAUSE_NO_PREDICTIONS_REGEX(context).get(c),
-							getSCHEDULE_HEAD_SIGN_PREDICTIONS_DIR_TITLE_BECAUSE_NO_PREDICTIONS_REPLACEMENT(context).get(c),
+							this.config.getScheduleHeadSignPredictionsDirTitleBecauseNoPredictionsRegex().get(c),
+							this.config.getScheduleHeadSignPredictionsDirTitleBecauseNoPredictionsReplacement().get(c),
 							true
 					).clean(dirTitleBecauseNoPredictions);
 				} catch (Exception e) {
@@ -1490,12 +1279,11 @@ public class NextBusProvider extends MTContentProvider implements
 		}
 
 		private String cleanRouteTitle(String routeTitle) {
-			final Context context = this.provider.requireContextCompat();
-			for (int c = 0; c < getSCHEDULE_HEAD_SIGN_PREDICTIONS_ROUTE_TITLE_REGEX(context).size(); c++) {
+			for (int c = 0; c < this.config.getScheduleHeadSignPredictionsRouteTitleRegex().size(); c++) {
 				try {
 					routeTitle = new Cleaner(
-							getSCHEDULE_HEAD_SIGN_PREDICTIONS_ROUTE_TITLE_REGEX(context).get(c),
-							getSCHEDULE_HEAD_SIGN_PREDICTIONS_ROUTE_TITLE_REPLACEMENT(context).get(c),
+							this.config.getScheduleHeadSignPredictionsRouteTitleRegex().get(c),
+							this.config.getScheduleHeadSignPredictionsRouteTitleReplacement().get(c),
 							true
 					).clean(routeTitle);
 				} catch (Exception e) {
@@ -1506,12 +1294,11 @@ public class NextBusProvider extends MTContentProvider implements
 		}
 
 		private String cleanDirectionTitle(String directionTitle) {
-			final Context context = this.provider.requireContextCompat();
-			for (int c = 0; c < getSCHEDULE_HEAD_SIGN_DIRECTION_TITLE_REGEX(context).size(); c++) {
+			for (int c = 0; c < this.config.getScheduleHeadSignDirectionTitleRegex().size(); c++) {
 				try {
 					directionTitle = new Cleaner(
-							getSCHEDULE_HEAD_SIGN_DIRECTION_TITLE_REGEX(context).get(c),
-							getSCHEDULE_HEAD_SIGN_DIRECTION_TITLE_REPLACEMENT(context).get(c),
+							this.config.getScheduleHeadSignDirectionTitleRegex().get(c),
+							this.config.getScheduleHeadSignDirectionTitleReplacement().get(c),
 							true
 					).clean(directionTitle);
 				} catch (Exception e) {
@@ -1903,89 +1690,6 @@ public class NextBusProvider extends MTContentProvider implements
 				MTLog.w(this, e, "Error while making text bold!");
 				return html;
 			}
-		}
-	}
-
-	public static class NextBusDbHelper extends MTSQLiteOpenHelper { // will store statuses & vehicle location...
-
-		private static final String LOG_TAG = NextBusDbHelper.class.getSimpleName();
-
-		@NonNull
-		@Override
-		public String getLogTag() {
-			return LOG_TAG;
-		}
-
-		/**
-		 * Override if multiple {@link NextBusDbHelper} implementations in same app.
-		 */
-		protected static final String DB_NAME = "nextbus.db";
-
-		static final String T_NEXT_BUS_VEHICLE_LOCATION = VehicleLocationDbHelper.T_VEHICLE_LOCATION;
-
-		private static final String T_NEXT_BUS_VEHICLE_LOCATION_SQL_CREATE = VehicleLocationDbHelper.getSqlCreateBuilder(
-				T_NEXT_BUS_VEHICLE_LOCATION).build();
-
-		private static final String T_NEXT_BUS_VEHICLE_LOCATION_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_NEXT_BUS_VEHICLE_LOCATION);
-
-		static final String T_NEXT_BUS_SERVICE_UPDATE = ServiceUpdateDbHelper.T_SERVICE_UPDATE;
-
-		private static final String T_NEXT_BUS_SERVICE_UPDATE_SQL_CREATE = ServiceUpdateDbHelper.getSqlCreateBuilder(
-				T_NEXT_BUS_SERVICE_UPDATE).build();
-
-		private static final String T_NEXT_BUS_SERVICE_UPDATE_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_NEXT_BUS_SERVICE_UPDATE);
-
-		static final String T_NEXT_BUS_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-
-		private static final String T_NEXT_BUS_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_NEXT_BUS_STATUS).build();
-
-		private static final String T_NEXT_BUS_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_NEXT_BUS_STATUS);
-
-		private static int dbVersion = -1;
-
-		/**
-		 * Override if multiple {@link NextBusDbHelper} in same app.
-		 */
-		public static int getDbVersion(@NonNull Context context) {
-			if (dbVersion < 0) {
-				dbVersion = context.getResources().getInteger(R.integer.next_bus_db_version);
-				dbVersion++; // add "vehicle_location" table
-				dbVersion = ServiceUpdateDbHelper.bumpDBVersion(dbVersion);
-				dbVersion = VehicleLocationDbHelper.bumpDBVersion(dbVersion);
-			}
-			return dbVersion;
-		}
-
-		@NonNull
-		private final NextBusStorage storage;
-
-		NextBusDbHelper(@NonNull Context context, @NonNull NextBusStorage storage) {
-			super(context, DB_NAME, null, getDbVersion(context));
-			this.storage = storage;
-		}
-
-		@Override
-		public void onCreateMT(@NonNull SQLiteDatabase db) {
-			initAllDbTables(db);
-		}
-
-		@Override
-		public void onUpgradeMT(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-			db.execSQL(T_NEXT_BUS_SERVICE_UPDATE_SQL_DROP);
-			db.execSQL(T_NEXT_BUS_STATUS_SQL_DROP);
-			db.execSQL(T_NEXT_BUS_VEHICLE_LOCATION_SQL_DROP);
-			initAllDbTables(db);
-		}
-
-		public boolean isDbExist(@NonNull Context context) {
-			return SqlUtils.isDbExist(context, DB_NAME);
-		}
-
-		private void initAllDbTables(@NonNull SQLiteDatabase db) {
-			db.execSQL(T_NEXT_BUS_SERVICE_UPDATE_SQL_CREATE);
-			db.execSQL(T_NEXT_BUS_STATUS_SQL_CREATE);
-			db.execSQL(T_NEXT_BUS_VEHICLE_LOCATION_SQL_CREATE);
-			this.storage.saveServiceUpdateLastUpdateMs(null);
 		}
 	}
 }

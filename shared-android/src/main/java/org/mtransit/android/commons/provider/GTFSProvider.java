@@ -581,14 +581,14 @@ public class GTFSProvider extends AgencyProvider implements
 	@NonNull
 	@Override
 	public Area getAgencyArea(@NonNull Context context) {
-		String minLatS = getAREA_MIN_LAT(context);
-		double minLat = TextUtils.isEmpty(minLatS) ? LocationUtils.MIN_LAT : Double.parseDouble(minLatS);
-		String maxLatS = getAREA_MAX_LAT(context);
-		double maxLat = TextUtils.isEmpty(maxLatS) ? LocationUtils.MAX_LAT : Double.parseDouble(maxLatS);
-		String minLngS = getAREA_MIN_LNG(context);
-		double minLng = TextUtils.isEmpty(minLngS) ? LocationUtils.MIN_LNG : Double.parseDouble(minLngS);
-		String maxLngS = getAREA_MAX_LNG(context);
-		double maxLng = TextUtils.isEmpty(maxLngS) ? LocationUtils.MAX_LNG : Double.parseDouble(maxLngS);
+		final Double minLatS = Area.toAreaValue(getAREA_MIN_LAT(context));
+		final double minLat = minLatS == null ? LocationUtils.MIN_LAT : minLatS;
+		final Double maxLatS = Area.toAreaValue(getAREA_MAX_LAT(context));
+		final double maxLat = maxLatS == null ? LocationUtils.MAX_LAT : maxLatS;
+		final Double minLngS = Area.toAreaValue(getAREA_MIN_LNG(context));
+		final double minLng = minLngS == null ? LocationUtils.MIN_LNG : minLngS;
+		final Double maxLngS = Area.toAreaValue(getAREA_MAX_LNG(context));
+		final double maxLng = maxLngS == null ? LocationUtils.MAX_LNG : maxLngS;
 		return new Area(minLat, maxLat, minLng, maxLng);
 	}
 
@@ -640,7 +640,7 @@ public class GTFSProvider extends AgencyProvider implements
 	 * Override if multiple {@link GTFSProvider} implementations in same app.
 	 */
 	private int getCurrentDbVersion(@NonNull Context context) {
-		return GTFSProviderDbHelper.getDbVersion(context);
+		return GTFSProviderDbHelper.getGtfsRdsDbVersion(context);
 	}
 
 	/**

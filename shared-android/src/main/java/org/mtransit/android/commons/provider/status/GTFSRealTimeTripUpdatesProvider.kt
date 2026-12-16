@@ -68,8 +68,8 @@ object GTFSRealTimeTripUpdatesProvider : MTLogK.Loggable {
     val PROVIDER_PRECISION_IN_MS = PROVIDER_PRECISION.inWholeMilliseconds
 
     @JvmStatic
-    fun Long.adaptForCachedAPI(context: Context?) =
-        if (context?.let { GTFSRealTimeProvider.getAGENCY_TRIP_UPDATES_URL_CACHED(it) }?.isNotBlank() == true) {
+    fun Long.adaptForCachedAPI(provider: GTFSRealTimeProvider) =
+        if (provider.context?.let { provider.getAGENCY_TRIP_UPDATES_URL_CACHED(it) }?.isNotBlank() == true) {
             this.coerceAtLeast(1.minutes.inWholeMilliseconds) // fewer calls to Cached API $$
         } else {
             this
@@ -139,7 +139,7 @@ object GTFSRealTimeTripUpdatesProvider : MTLogK.Loggable {
             } ?: lastUpdateInMs
         val gTripUpdates = gTripUpdates ?: return null
         val sourceLabel = SourceUtils.getSourceLabel( // always use source from official API
-            GTFSRealTimeProvider.getAgencyTripUpdatesUrlString(context, "T")
+            getAgencyTripUpdatesUrlString("T")
         )
         try {
             val (targetRoute, targetDirection) = filter.routeDirectionStop.let { it.route to it.direction }
@@ -634,8 +634,8 @@ object GTFSRealTimeTripUpdatesProvider : MTLogK.Loggable {
             val urlRequest = makeRequest(
                 loggable = this@GTFSRealTimeTripUpdatesProvider,
                 context = context,
-                urlCachedString = GTFSRealTimeProvider.getAGENCY_TRIP_UPDATES_URL_CACHED(context),
-                getUrlString = { token -> GTFSRealTimeProvider.getAgencyTripUpdatesUrlString(context, token) }
+                urlCachedString = getAGENCY_TRIP_UPDATES_URL_CACHED(context),
+                getUrlString = { token -> getAgencyTripUpdatesUrlString(token) }
             ) ?: return false
             getOkHttpClient(context).newCall(urlRequest).execute().use { response ->
                 storage.saveTripUpdateLastUpdateCode(response.code)

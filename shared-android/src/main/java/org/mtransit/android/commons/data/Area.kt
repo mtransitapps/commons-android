@@ -218,5 +218,8 @@ data class Area(
             minLng = cursor.getDouble(columnName = AgencyProviderContract.AREA_MIN_LNG),
             maxLng = cursor.getDouble(columnName = AgencyProviderContract.AREA_MAX_LNG),
         )
+
+        @JvmStatic
+        fun String.toAreaValue() = toDoubleOrNull()?.takeIf { it.isFinite() }
     }
 }

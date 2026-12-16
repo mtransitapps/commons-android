@@ -20,6 +20,7 @@ import org.mtransit.android.commons.data.News
 import org.mtransit.android.commons.data.POI
 import org.mtransit.android.commons.data.RouteDirectionStop
 import org.mtransit.android.commons.jsonRunCatching
+import org.mtransit.android.commons.provider.common.ConfigurableProvider
 import org.mtransit.android.commons.provider.common.ProviderContract
 import org.mtransit.android.commons.provider.common.sharedJson
 import org.mtransit.commons.jsonArrayOrNull
@@ -29,7 +30,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
-interface NewsProviderContract : ProviderContract {
+interface NewsProviderContract : ProviderContract, ConfigurableProvider {
 
     companion object {
         const val NEWS_PATH = "news"

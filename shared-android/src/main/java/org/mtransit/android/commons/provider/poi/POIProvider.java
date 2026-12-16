@@ -162,7 +162,7 @@ public abstract class POIProvider extends MTContentProvider implements POIProvid
 	 * Override if multiple {@link POIProvider} implementations in same app.
 	 */
 	public int getCurrentDbVersion() {
-		return POIDbHelper.getDbVersion();
+		return POIDbHelper.getPoiDbVersion();
 	}
 
 	/**
@@ -477,7 +477,7 @@ public abstract class POIProvider extends MTContentProvider implements POIProvid
 		/**
 		 * Override if multiple {@link POIDbHelper} in same app.
 		 */
-		public static int getDbVersion() {
+		public static int getPoiDbVersion() {
 			return DB_VERSION;
 		}
 

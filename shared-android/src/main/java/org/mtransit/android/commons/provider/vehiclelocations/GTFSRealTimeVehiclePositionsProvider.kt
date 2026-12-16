@@ -28,7 +28,6 @@ import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.optVehicle
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.sortVehicles
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.toStringExt
 import org.mtransit.android.commons.provider.gtfs.GtfsRealtimeExt.toVehicles
-import org.mtransit.android.commons.provider.gtfs.agencyTag
 import org.mtransit.android.commons.provider.gtfs.getTargetUUIDs
 import org.mtransit.android.commons.provider.gtfs.getTripIds
 import org.mtransit.android.commons.provider.gtfs.ignoreDirection
@@ -62,18 +61,16 @@ object GTFSRealTimeVehiclePositionsProvider : MTLogK.Loggable {
     override fun getLogTag() = LOG_TAG
 
     @JvmStatic
-    fun Long.adaptForCachedAPI(context: Context?) =
-        if (context?.let { GTFSRealTimeProvider.getAGENCY_VEHICLE_POSITIONS_URL_CACHED(it) }?.isNotBlank() == true) {
+    fun Long.adaptForCachedAPI(provider: GTFSRealTimeProvider) =
+        if (provider.context?.let { provider.getAGENCY_VEHICLE_POSITIONS_URL_CACHED(it) }?.isNotBlank() == true) {
             this * 2L // fewer calls to Cached API $$
         } else {
             this
         }
 
-    private var _tripIdsOutOfSync: Boolean? = null
-
-    private fun GTFSRealTimeProvider.getTripIdOutOfSync() = _tripIdsOutOfSync
+    private fun GTFSRealTimeProvider.getTripIdOutOfSync() = vehicleLocationTripIdsOutOfSync
         ?: storage.getVehicleLocationTripIdsOutOfSync(default = false).also {
-            _tripIdsOutOfSync = it
+            vehicleLocationTripIdsOutOfSync = it
         }
 
     private const val INCLUDE_AGENCY_TAG = true // some transit agencies only use the trip IDs to target #TransitWindsor
@@ -149,17 +146,18 @@ object GTFSRealTimeVehiclePositionsProvider : MTLogK.Loggable {
         updateAgencyDataIfRequiredSync(lastUpdateInMs, inFocus)
     }
 
-    @Synchronized
     private fun GTFSRealTimeProvider.updateAgencyDataIfRequiredSync(lastUpdateInMs: Long, inFocus: Boolean) {
-        if (storage.getVehicleLocationLastUpdateMs(0L) > lastUpdateInMs) return // too late, another thread already updated
-        val nowInMs = TimeUtils.currentTimeMillis()
-        var deleteAllRequired = false
-        if (lastUpdateInMs + vehicleLocationMaxValidityInMs < nowInMs) {
-            deleteAllRequired = true // too old to display
-        }
-        val minUpdateMs = min(vehicleLocationMaxValidityInMs, getVehicleLocationValidityInMs(inFocus))
-        if (deleteAllRequired || lastUpdateInMs + minUpdateMs < nowInMs) {
-            updateAllAgencyDataFromWWW(deleteAllRequired) // try to update
+        synchronized(vehicleLocationUpdateLock) {
+            if (storage.getVehicleLocationLastUpdateMs(0L) > lastUpdateInMs) return // too late, another thread already updated
+            val nowInMs = TimeUtils.currentTimeMillis()
+            var deleteAllRequired = false
+            if (lastUpdateInMs + vehicleLocationMaxValidityInMs < nowInMs) {
+                deleteAllRequired = true // too old to display
+            }
+            val minUpdateMs = min(vehicleLocationMaxValidityInMs, getVehicleLocationValidityInMs(inFocus))
+            if (deleteAllRequired || lastUpdateInMs + minUpdateMs < nowInMs) {
+                updateAllAgencyDataFromWWW(deleteAllRequired) // try to update
+            }
         }
     }
 
@@ -189,8 +187,8 @@ object GTFSRealTimeVehiclePositionsProvider : MTLogK.Loggable {
             val urlRequest = makeRequest(
                 loggable = this@GTFSRealTimeVehiclePositionsProvider,
                 context = context,
-                urlCachedString = GTFSRealTimeProvider.getAGENCY_VEHICLE_POSITIONS_URL_CACHED(context),
-                getUrlString = { token -> GTFSRealTimeProvider.getAgencyVehiclePositionsUrlString(context, token) }
+                urlCachedString = getAGENCY_VEHICLE_POSITIONS_URL_CACHED(context),
+                getUrlString = { token -> getAgencyVehiclePositionsUrlString(token) }
             ) ?: return null
             getOkHttpClient(context).newCall(urlRequest).execute().use { response ->
                 storage.saveVehicleLocationLastUpdateCode(response.code)
@@ -208,7 +206,7 @@ object GTFSRealTimeVehiclePositionsProvider : MTLogK.Loggable {
                             if (outdated) {
                                 MTLogK.w(LOG_TAG, "loadAgencyDataFromWWW() > IGNORE cached feed (too old: ${feedTimestampMs.toDateTimeLog()})")
                             }
-                            val gVehiclePositions = gFeedMessage.takeIf { !outdated }?.entityList?.toVehicles() ?: emptyList()
+                            val gVehiclePositions = gFeedMessage.takeIf { !outdated }?.entityList?.toVehicles().orEmpty()
                             if (Constants.DEBUG) {
                                 MTLogK.d(LOG_TAG, "loadAgencyDataFromWWW() > GTFS vehicles[${gVehiclePositions.size}]: ")
                             }
@@ -286,7 +284,7 @@ object GTFSRealTimeVehiclePositionsProvider : MTLogK.Loggable {
                     MTLogK.w(LOG_TAG, "Trip IDs out of sync!")
                 }
                 storage.saveVehicleLocationTripIdsOutOfSync(tripIdsOutOfSync)
-                _tripIdsOutOfSync = tripIdsOutOfSync
+                vehicleLocationTripIdsOutOfSync = tripIdsOutOfSync
             }
         )
     }
@@ -305,7 +303,20 @@ object GTFSRealTimeVehiclePositionsProvider : MTLogK.Loggable {
                 return null
             }
         }
-        if (vehicleNearbyAgencyLocation(context, vehicleLat, vehicleLng) == false) return null
+        val importedConfig = importedConfig
+        val nearbyAgencyLocation = if (importedConfig != null) {
+            vehicleNearbyAgencyLocation(
+                agencyAreaMinLat = importedConfig.areaMinLat,
+                agencyAreaMaxLat = importedConfig.areaMaxLat,
+                agencyAreaMinLng = importedConfig.areaMinLng,
+                agencyAreaMaxLng = importedConfig.areaMaxLng,
+                vehicleLat = vehicleLat,
+                vehicleLng = vehicleLng,
+            )
+        } else {
+            vehicleNearbyAgencyLocation(context, vehicleLat, vehicleLng)
+        }
+        if (nearbyAgencyLocation == false) return null
         val targetUUIDs = parseProviderTargetUUID(gVehiclePosition, ignoreDirection)?.takeIf { it.isNotBlank() } ?: return null
         return setOf(
             VehicleLocation(

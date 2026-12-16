@@ -19,12 +19,6 @@ import org.mtransit.android.commons.data.ServiceUpdates
 import org.mtransit.android.commons.data.buildServiceUpdates
 import org.mtransit.android.commons.data.makeServiceUpdate
 import org.mtransit.android.commons.provider.StmInfoApiProvider
-import org.mtransit.android.commons.provider.StmInfoApiProvider.getSERVICE_UPDATES_URL_CACHED
-import org.mtransit.android.commons.provider.StmInfoApiProvider.getSERVICE_UPDATE_DESC_INFO_REGEXES
-import org.mtransit.android.commons.provider.StmInfoApiProvider.getSERVICE_UPDATE_DESC_NONE_REGEXES
-import org.mtransit.android.commons.provider.StmInfoApiProvider.getSERVICE_UPDATE_DESC_WARNING_REGEXES
-import org.mtransit.android.commons.provider.StmInfoApiProvider.getURL_HEADER_NAMES
-import org.mtransit.android.commons.provider.StmInfoApiProvider.getURL_HEADER_VALUES
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateCleaner
 import org.mtransit.android.commons.provider.serviceupdate.ServiceUpdateProviderContract
 import org.mtransit.android.commons.provider.serviceupdate.getCachedServiceUpdatesS
@@ -88,18 +82,20 @@ object StmInfoServiceUpdateProvider : MTLogK.Loggable {
         updateAgencyDataIfRequiredSync(lastUpdate, inFocus)
     }
 
-    @Synchronized
     private fun StmInfoApiProvider.updateAgencyDataIfRequiredSync(lastUpdate: Instant, inFocus: Boolean) {
-        val context = requireContextCompat()
-        if (getStorage(context).getServiceUpdateLastUpdate(default = TimeUtilsK.EPOCH_TIME_0) > lastUpdate) return // too late, another thread already updated
-        val now = TimeUtilsK.currentInstant()
-        var deleteAllRequired = false
-        if (lastUpdate + serviceUpdateMaxValidity < now) {
-            deleteAllRequired = true // too old to display
+        synchronized(serviceUpdateLock) {
+            val context = requireContextCompat()
+            val storedLastUpdate = getStorage(context).getServiceUpdateLastUpdate(default = TimeUtilsK.EPOCH_TIME_0)
+            if (storedLastUpdate > lastUpdate) return // too late, another thread already updated
+            val now = TimeUtilsK.currentInstant()
+            var deleteAllRequired = false
+            if (lastUpdate + serviceUpdateMaxValidity < now) {
+                deleteAllRequired = true // too old to display
+            }
+            val minUpdate = serviceUpdateMaxValidity.coerceAtMost(getServiceUpdateValidity(inFocus))
+            if (!deleteAllRequired && lastUpdate + minUpdate >= now) return
+            updateAllAgencyDataFromWWW(context, deleteAllRequired) // try to update
         }
-        val minUpdate = serviceUpdateMaxValidity.coerceAtMost(getServiceUpdateValidity(inFocus))
-        if (!deleteAllRequired && lastUpdate + minUpdate >= now) return
-        updateAllAgencyDataFromWWW(context, deleteAllRequired) // try to update
     }
 
     private fun StmInfoApiProvider.updateAllAgencyDataFromWWW(context: Context, deleteAllRequired: Boolean) {
@@ -117,10 +113,12 @@ object StmInfoServiceUpdateProvider : MTLogK.Loggable {
         } // else keep whatever we have until max validity reached
     }
 
-    private var _stmInfoApi: StmInfoApi? = null
+    @Volatile
+    private var stmInfoApi: StmInfoApi? = null
 
-    private fun getStmInfoApi(context: Context) =
-        _stmInfoApi ?: createStmInfoApi(context).also { _stmInfoApi = it }
+    private fun getStmInfoApi(context: Context) = stmInfoApi ?: synchronized(this) {
+        stmInfoApi ?: createStmInfoApi(context).also { stmInfoApi = it }
+    }
 
     private fun createStmInfoApi(context: Context): StmInfoApi {
         val retrofit = NetworkUtils.makeNewRetrofitWithGson(
@@ -129,13 +127,6 @@ object StmInfoServiceUpdateProvider : MTLogK.Loggable {
         )
 
         return retrofit.create()
-    }
-
-    @Volatile
-    private var _storage: StmInfoServiceUpdateStorage? = null
-
-    private fun getStorage(context: Context) = _storage ?: synchronized(this) {
-        _storage ?: StmInfoServiceUpdateStorage(context.applicationContext).also { _storage = it }
     }
 
     @JvmStatic
@@ -147,10 +138,11 @@ object StmInfoServiceUpdateProvider : MTLogK.Loggable {
 
     private fun StmInfoApiProvider.loadAgencyDataFromWWW(context: Context): ServiceUpdates? {
         try {
+            val config = config
             val call = getSERVICE_UPDATES_URL_CACHED(context).takeIf { it.isNotBlank() }?.let { urlCachedString ->
                 getStmInfoApi(context).getV2MessageEtatService(urlCachedString)
             } ?: run {
-                val agencyUrlHeaderNames = getURL_HEADER_NAMES(context)
+                val agencyUrlHeaderNames = config.urlHeaderNames
                 val agencyUrlHeaderValues = getURL_HEADER_VALUES(context)
                 if (agencyUrlHeaderNames.size != agencyUrlHeaderValues.size) {
                     MTLogK.w(this@StmInfoServiceUpdateProvider, "ERROR: agencyUrlHeaderNames.size != agencyUrlHeaderValues.size!")
@@ -170,23 +162,14 @@ object StmInfoServiceUpdateProvider : MTLogK.Loggable {
                         val sourceLabel = SourceUtils.getSourceLabel( // always use source from official API
                             SERVICE_UPDATE_URL
                         )
-                        val noneDescRegex = getSERVICE_UPDATE_DESC_NONE_REGEXES(context).takeIf { it.isNotEmpty() }?.map {
-                            it.toRegex(RegexOption.IGNORE_CASE)
-                        }
-                        val infoDescRegex = getSERVICE_UPDATE_DESC_INFO_REGEXES(context).takeIf { it.isNotEmpty() }?.map {
-                            it.toRegex(RegexOption.IGNORE_CASE)
-                        }
-                        val warningDescRegex = getSERVICE_UPDATE_DESC_WARNING_REGEXES(context).takeIf { it.isNotEmpty() }?.map {
-                            it.toRegex(RegexOption.IGNORE_CASE)
-                        }
                         val etatServiceResponse = response.body()
                         val serviceUpdates = etatServiceResponse.toServiceUpdates(
                             maxValidity = serviceUpdateMaxValidity,
                             sourceLabel = sourceLabel,
                             now = now,
-                            noneDescRegex = noneDescRegex,
-                            infoDescRegex = infoDescRegex,
-                            warningDescRegex = warningDescRegex,
+                            noneDescRegex = config.srvUpdDescSevNoneRegex,
+                            infoDescRegex = config.srvUpdDescSevInfoRegex,
+                            warningDescRegex = config.srvUpdDescSevWarningRegex,
                         )
                         MTLogK.i(this@StmInfoServiceUpdateProvider, "Found ${serviceUpdates.size} service updates.")
                         if (Constants.DEBUG) {
