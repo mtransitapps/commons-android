@@ -58,4 +58,17 @@ class GBFSProviderTest {
             "https://api.cyclocity.fr/contracts/toulouse/gbfs/v2/gbfs.json".makeGBFSUrl("system_information.json")
         )
     }
+
+    @Test
+    fun test_toStationIdOrNull() {
+        assertEquals(null, null.toStationIdOrNull())
+        assertEquals(null, "".toStationIdOrNull())
+        assertEquals(null, "   ".toStationIdOrNull())
+        assertEquals(0, "0".toStationIdOrNull())
+        assertEquals(123, "123".toStationIdOrNull())
+        assertEquals(123, " 123 ".toStationIdOrNull())
+        assertEquals("station-1".hashCode(), "station-1".toStationIdOrNull())
+        assertEquals("station_abc".hashCode(), " station_abc ".toStationIdOrNull())
+        assertEquals("99999999999999".hashCode(), "99999999999999".toStationIdOrNull())
+    }
 }
