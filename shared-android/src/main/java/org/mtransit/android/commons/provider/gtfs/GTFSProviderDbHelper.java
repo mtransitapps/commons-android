@@ -144,11 +144,6 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	@NonNull
 	private final Context context;
 
-	private boolean staticDbChecked;
-
-	@Nullable
-	private GTFSStaticBundleManifest staticManifest;
-
 	private static int dbVersion = -1;
 
 	/**
@@ -166,10 +161,18 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 		this.context = context;
 	}
 
+	private volatile boolean staticDbChecked;
+
+	@Nullable
+	private volatile GTFSStaticBundleManifest staticManifest;
+
 	private void ensureStaticDbDeployed() {
 		if (staticDbChecked) return;
-		staticDbChecked = true;
-		staticManifest = GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
+		synchronized (this) {
+			if (staticDbChecked) return;
+			staticManifest = GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
+			staticDbChecked = true;
+		}
 	}
 
 	@NonNull
