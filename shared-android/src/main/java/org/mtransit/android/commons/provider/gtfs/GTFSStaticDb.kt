@@ -62,15 +62,25 @@ object GTFSStaticDb : MTLogK.Loggable {
     @JvmStatic
     fun openPayload(db: SQLiteDatabase, table: String, id: Long): InputStream? {
         if (!FeatureFlags.F_GTFS_STATIC_DB) return null
-        val idColumn = when (table) {
-            GTFSCommons.T_SCHEDULE_STOP -> GTFSCommons.T_SCHEDULE_STOP_K_ID
-            GTFSCommons.T_FREQUENCY_ROUTE -> GTFSCommons.T_FREQUENCY_ROUTE_K_ID
+        val (idColumn, encodingColumn, payloadColumn) = when (table) {
+            GTFSCommons.T_SCHEDULE_STOP -> Triple(
+                GTFSCommons.T_SCHEDULE_STOP_K_ID,
+                GTFSCommons.T_SCHEDULE_STOP_K_ENCODING,
+                GTFSCommons.T_SCHEDULE_STOP_K_PAYLOAD
+            )
+
+            GTFSCommons.T_FREQUENCY_ROUTE -> Triple(
+                GTFSCommons.T_FREQUENCY_ROUTE_K_ID,
+                GTFSCommons.T_FREQUENCY_ROUTE_K_ENCODING,
+                GTFSCommons.T_FREQUENCY_ROUTE_K_PAYLOAD
+            )
+
             else -> return null
         }
         return try {
             db.query(
                 table,
-                arrayOf(GTFSCommons.T_SCHEDULE_STOP_K_ENCODING, GTFSCommons.T_SCHEDULE_STOP_K_PAYLOAD),
+                arrayOf(encodingColumn, payloadColumn),
                 "$idColumn=?",
                 arrayOf(id.toString()),
                 null,

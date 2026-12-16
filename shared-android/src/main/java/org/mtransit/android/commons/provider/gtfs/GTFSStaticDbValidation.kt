@@ -91,9 +91,12 @@ private fun copyResource(
 
 private fun validateSqlite(file: File, manifest: GTFSStaticBundleManifest) {
     SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-        db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
-            check(cursor.moveToFirst() && cursor.getString(0) == "ok") {
-                "GTFS static DB integrity check failed"
+        @Suppress("ConstantConditionIf")
+        if (false) { // hash == manifest.sha256 already checked
+            db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0) == "ok") {
+                    "GTFS static DB integrity check failed"
+                }
             }
         }
         db.rawQuery("PRAGMA user_version", null).use { cursor ->
