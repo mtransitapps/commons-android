@@ -14,6 +14,7 @@ import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
+import androidx.annotation.VisibleForTesting;
 import androidx.collection.ArrayMap;
 
 import org.mtransit.android.commons.AppUpdateUtils;
@@ -65,10 +66,13 @@ public class GTFSProvider extends AgencyProvider implements
 
 	protected static final int ROUTE_LOGO = 10;
 
+	@NonNull
+	private static final Object DB_HELPER_LOCK = new Object();
+
 	@Nullable
 	private static GTFSProviderDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private static volatile int currentDbVersion = -1;
 
 	@Nullable
 	private static UriMatcher uriMatcher = null;
@@ -241,9 +245,13 @@ public class GTFSProvider extends AgencyProvider implements
 		areaMaxLat = null;
 		areaMinLng = null;
 		areaMaxLng = null;
-		if (dbHelper != null) {
-			dbHelper.close();
+		final GTFSProviderDbHelper helperToClose;
+		synchronized (DB_HELPER_LOCK) {
+			helperToClose = dbHelper;
 			dbHelper = null;
+		}
+		if (helperToClose != null) {
+			helperToClose.close();
 		}
 		SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
 	}
@@ -257,23 +265,37 @@ public class GTFSProvider extends AgencyProvider implements
 		}
 	}
 
+	@VisibleForTesting
 	@NonNull
-	private GTFSProviderDbHelper getDBHelper(@NonNull Context context) {
-		if (dbHelper == null) { // initialize
-			dbHelper = getNewDbHelper(context);
-			currentDbVersion = getCurrentDbVersion(context);
-		} else { // reset
-			try {
-				if (currentDbVersion != getCurrentDbVersion(context)) {
-					dbHelper.close();
-					dbHelper = null;
-					return getDBHelper(context);
+	GTFSProviderDbHelper getDBHelper(@NonNull Context context) {
+		GTFSProviderDbHelper helperToClose = null;
+		final GTFSProviderDbHelper helper;
+		synchronized (DB_HELPER_LOCK) {
+			if (dbHelper == null) { // initialize
+				dbHelper = getNewDbHelper(context);
+				currentDbVersion = getCurrentDbVersion(context);
+			} else { // reset
+				try {
+					final int newDbVersion = getCurrentDbVersion(context);
+					if (currentDbVersion != newDbVersion) {
+						helperToClose = dbHelper;
+						dbHelper = getNewDbHelper(context);
+						currentDbVersion = newDbVersion;
+					}
+				} catch (Exception e) { // fail if locked, will try again later
+					MTLog.w(this, e, "Can't check DB version!");
 				}
+			}
+			helper = dbHelper;
+		}
+		if (helperToClose != null) {
+			try {
+				helperToClose.close();
 			} catch (Exception e) { // fail if locked, will try again later
-				MTLog.w(this, e, "Can't check DB version!");
+				MTLog.w(this, e, "Can't close old DB helper!");
 			}
 		}
-		return dbHelper;
+		return helper;
 	}
 
 	@NonNull

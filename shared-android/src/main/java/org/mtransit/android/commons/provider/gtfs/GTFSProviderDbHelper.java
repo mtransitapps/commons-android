@@ -7,6 +7,7 @@ import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
@@ -159,15 +160,23 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 		this.context = context;
 	}
 
+	@NonNull
+	private final Object staticDbDeployLock = new Object();
+
 	private volatile boolean staticDbChecked;
 
 	private void ensureStaticDbDeployed() {
 		if (staticDbChecked) return;
-		synchronized (this) {
+		synchronized (staticDbDeployLock) {
 			if (staticDbChecked) return;
-			GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
+			deployStaticDb();
 			staticDbChecked = true;
 		}
+	}
+
+	@VisibleForTesting
+	void deployStaticDb() {
+		GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
 	}
 
 	@NonNull
