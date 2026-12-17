@@ -72,6 +72,8 @@ public class GTFSProvider extends AgencyProvider implements
 	@Nullable
 	private static GTFSProviderDbHelper dbHelper;
 
+	private static int activeResetCount = 0;
+
 	private static volatile int currentDbVersion = -1;
 
 	@Nullable
@@ -247,13 +249,37 @@ public class GTFSProvider extends AgencyProvider implements
 		areaMaxLng = null;
 		final GTFSProviderDbHelper helperToClose;
 		synchronized (DB_HELPER_LOCK) {
+			activeResetCount++;
 			helperToClose = dbHelper;
 			dbHelper = null;
 		}
-		if (helperToClose != null) {
-			helperToClose.close();
+		try {
+			if (helperToClose != null) {
+				helperToClose.close();
+			}
+			SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
+		} finally {
+			synchronized (DB_HELPER_LOCK) {
+				activeResetCount--;
+				if (activeResetCount == 0) {
+					DB_HELPER_LOCK.notifyAll();
+				}
+			}
 		}
-		SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
+	}
+
+	private static void awaitResetLocked() {
+		boolean interrupted = false;
+		while (activeResetCount > 0) {
+			try {
+				DB_HELPER_LOCK.wait();
+			} catch (InterruptedException e) {
+				interrupted = true;
+			}
+		}
+		if (interrupted) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	@Override
@@ -271,6 +297,7 @@ public class GTFSProvider extends AgencyProvider implements
 		GTFSProviderDbHelper helperToClose = null;
 		final GTFSProviderDbHelper helper;
 		synchronized (DB_HELPER_LOCK) {
+			awaitResetLocked();
 			if (dbHelper == null) { // initialize
 				dbHelper = getNewDbHelper(context);
 				currentDbVersion = getCurrentDbVersion(context);

@@ -48,6 +48,7 @@ internal fun deployStaticDbIfNeeded(
     val target = context.getDatabasePath(dbName)
     return when {
         !isManifestValid(manifest, packagedDb.fileBase) -> null
+        !isManifestMatchingResources(context, manifest, packagedDb.fileBase) -> null
         isDeployed(target, manifest, dbVersion) -> manifest
         !ensureDatabaseDirectory(target) -> null
         else -> deployValidatedDb(context, packagedDb.dbResourceId, target, manifest, dbVersion)

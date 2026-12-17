@@ -63,6 +63,28 @@ class GTFSStaticDbTest {
     }
 
     @Test
+    fun `manifest dates must match generated resource dates`() {
+        val manifest = GTFSStaticBundleManifest(
+            formatVersion = GTFSCommons.STATIC_DB_FORMAT_VERSION,
+            schemaVersion = GTFSCommons.STATIC_DB_SCHEMA_VERSION,
+            generation = "current",
+            dbVersion = 20260101,
+            firstDepartureInSec = 1000,
+            lastDepartureInSec = 2000,
+            byteLength = 4096L,
+            sha256 = "a".repeat(64),
+            tableCounts = emptyMap(),
+            rawPayloadBytes = 1024L,
+            storedPayloadBytes = 512L,
+            sqliteVersion = "3.45.0",
+        )
+
+        assertTrue(manifestDatesMatch(manifest, 1000, 2000))
+        assertFalse(manifestDatesMatch(manifest, 999, 2000))
+        assertFalse(manifestDatesMatch(manifest, 1000, 2001))
+    }
+
+    @Test
     fun `deployIfNeeded is synchronized on GTFSStaticDb`() {
         val method = GTFSStaticDb::class.java.getDeclaredMethod(
             "deployIfNeeded",

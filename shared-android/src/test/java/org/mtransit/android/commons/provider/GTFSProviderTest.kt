@@ -2,6 +2,7 @@ package org.mtransit.android.commons.provider
 
 import android.content.Context
 import android.content.res.Resources
+import android.database.sqlite.SQLiteDatabase
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +15,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.whenever
@@ -27,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
 private const val TIMEOUT_SECONDS = 5L
 private const val JOIN_TIMEOUT_MS = 5000L
 private const val INIT_DELAY_MS = 50L
+private const val BLOCKED_WAIT_MS = 150L
 
 class GTFSProviderTest {
 
@@ -90,10 +93,97 @@ class GTFSProviderTest {
     }
 
     @Test
-    fun `onCurrentNextDataChange detaches helper before closing and allows next helper creation`() {
-        val closeCalled = AtomicBoolean(false)
+    fun `onCurrentNextDataChange blocks new helper and getReadDB until deleteDb completes`() {
+        val closeStarted = CountDownLatch(1)
+        val allowCloseFinish = CountDownLatch(1)
+        val deleteStarted = CountDownLatch(1)
+        val allowDeleteFinish = CountDownLatch(1)
+        val secondHelperCreated = CountDownLatch(1)
+        val readDbFinished = CountDownLatch(1)
+        val deleteCompleted = AtomicBoolean(false)
         val createSecondHelper = AtomicBoolean(false)
-        val nextHelperFromOtherThread = AtomicReference<GTFSProviderDbHelper>()
+        val readDbResult = AtomicReference<SQLiteDatabase>()
+        val error = AtomicReference<Throwable>()
+
+        val resources = context.resources
+        val deleteContext = mock<Context>()
+        whenever(deleteContext.applicationContext).thenReturn(deleteContext)
+        whenever(deleteContext.resources).thenReturn(resources)
+        whenever(deleteContext.databaseList()).thenReturn(arrayOf(GTFSProviderDbHelper.DB_NAME))
+        doAnswer {
+            deleteStarted.countDown()
+            assertTrue(allowDeleteFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            deleteCompleted.set(true)
+            true
+        }.whenever(deleteContext).deleteDatabase(GTFSProviderDbHelper.DB_NAME)
+
+        val expectedDb = mock<SQLiteDatabase>()
+        val provider = spy(GTFSProvider())
+        doReturn(deleteContext).whenever(provider).requireContextCompat()
+        doAnswer { invocation ->
+            val ctx = invocation.getArgument<Context>(0)
+            if (createSecondHelper.get()) {
+                secondHelperCreated.countDown()
+                object : GTFSProviderDbHelper(ctx) {
+                    override fun getReadableDatabase(): SQLiteDatabase {
+                        assertTrue(deleteCompleted.get())
+                        return expectedDb
+                    }
+                }
+            } else {
+                object : GTFSProviderDbHelper(ctx) {
+                    @Synchronized
+                    override fun close() {
+                        closeStarted.countDown()
+                        assertTrue(allowCloseFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                        super.close()
+                    }
+                }
+            }
+        }.whenever(provider).getNewDbHelper(any())
+
+        val firstHelper = provider.getDBHelper(deleteContext)
+        createSecondHelper.set(true)
+
+        val resetThread = startThread(error) {
+            GTFSProvider.onCurrentNextDataChange(deleteContext)
+        }
+        assertTrue(closeStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+
+        val readerThread = startThread(error) {
+            readDbResult.set(provider.readDB)
+            readDbFinished.countDown()
+        }
+
+        assertFalse(secondHelperCreated.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
+        assertEquals(1L, readDbFinished.count)
+
+        allowCloseFinish.countDown()
+        assertTrue(deleteStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+
+        assertFalse(secondHelperCreated.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
+        assertEquals(1L, readDbFinished.count)
+
+        allowDeleteFinish.countDown()
+        resetThread.join(JOIN_TIMEOUT_MS)
+        readerThread.join(JOIN_TIMEOUT_MS)
+
+        assertFalse(resetThread.isAlive)
+        assertFalse(readerThread.isAlive)
+        assertNull(error.get())
+        assertTrue(deleteCompleted.get())
+        assertEquals(0L, readDbFinished.count)
+        assertSame(expectedDb, readDbResult.get())
+        assertNotSame(firstHelper, provider.getDBHelper(deleteContext))
+    }
+
+    @Test
+    fun `onCurrentNextDataChange does not hold DB_HELPER_LOCK during close and waits for overlapping resets`() {
+        val closeStarted = CountDownLatch(1)
+        val allowCloseFinish = CountDownLatch(1)
+        val helperReady = CountDownLatch(1)
+        val createSecondHelper = AtomicBoolean(false)
+        val thirdThreadHelper = AtomicReference<GTFSProviderDbHelper>()
         val error = AtomicReference<Throwable>()
 
         val provider = spy(GTFSProvider())
@@ -105,12 +195,8 @@ class GTFSProviderTest {
                 object : GTFSProviderDbHelper(ctx) {
                     @Synchronized
                     override fun close() {
-                        closeCalled.set(true)
-                        val otherThread = startThread(error) {
-                            nextHelperFromOtherThread.set(provider.getDBHelper(ctx))
-                        }
-                        otherThread.join(JOIN_TIMEOUT_MS)
-                        assertFalse(otherThread.isAlive)
+                        closeStarted.countDown()
+                        assertTrue(allowCloseFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
                         super.close()
                     }
                 }
@@ -120,12 +206,89 @@ class GTFSProviderTest {
         val firstHelper = provider.getDBHelper(context)
         createSecondHelper.set(true)
 
-        GTFSProvider.onCurrentNextDataChange(context)
+        val t1 = startThread(error) {
+            GTFSProvider.onCurrentNextDataChange(context)
+        }
+        assertTrue(closeStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
 
+        val t2 = startThread(error) {
+            GTFSProvider.onCurrentNextDataChange(context)
+        }
+        t2.join(JOIN_TIMEOUT_MS)
+        assertFalse(t2.isAlive)
+
+        val t3 = startThread(error) {
+            thirdThreadHelper.set(provider.getDBHelper(context))
+            helperReady.countDown()
+        }
+        assertFalse(helperReady.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
+
+        allowCloseFinish.countDown()
+        t1.join(JOIN_TIMEOUT_MS)
+        t3.join(JOIN_TIMEOUT_MS)
+
+        assertFalse(t1.isAlive)
+        assertFalse(t3.isAlive)
         assertNull(error.get())
-        assertTrue(closeCalled.get())
-        assertNotNull(nextHelperFromOtherThread.get())
-        assertNotSame(firstHelper, nextHelperFromOtherThread.get())
+        assertNotNull(thirdThreadHelper.get())
+        assertNotSame(firstHelper, thirdThreadHelper.get())
+    }
+
+    @Test
+    fun `onCurrentNextDataChange unblocks waiting callers when close throws`() {
+        val closeStarted = CountDownLatch(1)
+        val allowCloseFinish = CountDownLatch(1)
+        val helperReady = CountDownLatch(1)
+        val createSecondHelper = AtomicBoolean(false)
+        val closeException = AtomicReference<Throwable>()
+        val secondThreadHelper = AtomicReference<GTFSProviderDbHelper>()
+        val error = AtomicReference<Throwable>()
+
+        val provider = spy(GTFSProvider())
+        doAnswer { invocation ->
+            val ctx = invocation.getArgument<Context>(0)
+            if (createSecondHelper.get()) {
+                GTFSProviderDbHelper(ctx)
+            } else {
+                object : GTFSProviderDbHelper(ctx) {
+                    @Synchronized
+                    override fun close() {
+                        closeStarted.countDown()
+                        assertTrue(allowCloseFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                        error("close failed")
+                    }
+                }
+            }
+        }.whenever(provider).getNewDbHelper(any())
+
+        val firstHelper = provider.getDBHelper(context)
+        createSecondHelper.set(true)
+
+        val t1 = startThread(error) {
+            try {
+                GTFSProvider.onCurrentNextDataChange(context)
+            } catch (e: IllegalStateException) {
+                closeException.set(e)
+            }
+        }
+        assertTrue(closeStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+
+        val t2 = startThread(error) {
+            secondThreadHelper.set(provider.getDBHelper(context))
+            helperReady.countDown()
+        }
+        assertFalse(helperReady.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
+
+        allowCloseFinish.countDown()
+        t1.join(JOIN_TIMEOUT_MS)
+        t2.join(JOIN_TIMEOUT_MS)
+
+        assertFalse(t1.isAlive)
+        assertFalse(t2.isAlive)
+        assertNull(error.get())
+        assertNotNull(closeException.get())
+        assertNotNull(secondThreadHelper.get())
+        assertNotSame(firstHelper, secondThreadHelper.get())
     }
 
     private fun startThread(

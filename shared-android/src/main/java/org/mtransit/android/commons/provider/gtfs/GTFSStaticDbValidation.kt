@@ -18,6 +18,39 @@ import java.util.Locale
 private const val BUFFER_SIZE = 32 * 1024
 private const val SHA256_HEX_LENGTH = 64
 
+@Suppress("DiscouragedApi")
+internal fun isManifestMatchingResources(
+    context: Context,
+    manifest: GTFSStaticBundleManifest,
+    fileBase: String,
+): Boolean {
+    val resources = context.resources
+    val firstDepartureId = resources.getIdentifier(
+        "${fileBase}gtfs_rts_first_departure_in_sec",
+        "integer",
+        context.packageName,
+    )
+    val lastDepartureId = resources.getIdentifier(
+        "${fileBase}gtfs_rts_last_departure_in_sec",
+        "integer",
+        context.packageName,
+    )
+    val matches = firstDepartureId != 0 &&
+        lastDepartureId != 0 &&
+        manifestDatesMatch(
+            manifest,
+            resources.getInteger(firstDepartureId),
+            resources.getInteger(lastDepartureId),
+        )
+    if (!matches) {
+        MTLogK.w(
+            GTFSStaticDb,
+            "Packaged GTFS static DB dates do not match '$fileBase' generated resources.",
+        )
+    }
+    return matches
+}
+
 internal fun isManifestValid(
     manifest: GTFSStaticBundleManifest,
     fileBase: String,
@@ -25,7 +58,7 @@ internal fun isManifestValid(
     val generation = fileBase.removeSuffix("_").ifBlank { "default" }
     val checks = listOf(
         manifest.hasSupportedFormat(generation),
-        manifest.hasValidDates(),
+        manifest.isFirstBeforeLastDeparturesDates(),
         manifest.hasValidArtifact(),
         manifest.hasRequiredData(),
     )
@@ -40,8 +73,15 @@ private fun GTFSStaticBundleManifest.hasSupportedFormat(generation: String): Boo
         this.generation == generation &&
         dbVersion > 0
 
-private fun GTFSStaticBundleManifest.hasValidDates(): Boolean =
+private fun GTFSStaticBundleManifest.isFirstBeforeLastDeparturesDates(): Boolean =
     firstDepartureInSec in 1..lastDepartureInSec
+
+internal fun manifestDatesMatch(
+    manifest: GTFSStaticBundleManifest,
+    firstDepartureInSec: Int,
+    lastDepartureInSec: Int,
+): Boolean = manifest.firstDepartureInSec == firstDepartureInSec &&
+    manifest.lastDepartureInSec == lastDepartureInSec
 
 private fun GTFSStaticBundleManifest.hasValidArtifact(): Boolean =
     byteLength > 0L && sha256.length == SHA256_HEX_LENGTH
