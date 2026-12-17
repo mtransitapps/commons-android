@@ -2,6 +2,7 @@ package org.mtransit.android.commons.provider.gtfs
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import android.system.ErrnoException
 import android.system.Os
@@ -33,6 +34,8 @@ private const val DEPLOYED_UPSERT_SQL =
     "INSERT OR REPLACE INTO $DEPLOYED_TABLE (`$DEPLOYED_KEY`, `$DEPLOYED_VALUE`) VALUES (?, ?), (?, ?), (?, ?)"
 
 private const val RAW_RESOURCE_TYPE = "raw"
+
+private val SQLITE_SIDECAR_SUFFIXES = listOf("-journal", "-wal", "-shm")
 
 internal fun deployStaticDbIfNeeded(
     context: Context,
@@ -110,14 +113,14 @@ private fun deployValidatedDb(
     return try {
         copyAndValidate(context, resourceId, temp, manifest)
         prepareDeployedDb(temp, manifest, runtimeDbVersion)
-        Os.rename(temp.absolutePath, target.absolutePath)
+        replaceTargetDb(temp, target)
         manifest
     } catch (e: IOException) {
         deploymentFailed("Cannot deploy packaged GTFS static DB; use legacy raw resources.", e, temp)
         null
     } catch (e: SQLiteException) {
         deploymentFailed(
-            "Packaged GTFS static DB failed SQLite validation; use legacy raw resources.",
+            "Packaged GTFS static DB failed SQLite validation or recovery; use legacy raw resources.",
             e,
             temp,
         )
@@ -128,6 +131,44 @@ private fun deployValidatedDb(
     } catch (e: IllegalStateException) {
         deploymentFailed("Packaged GTFS static DB failed verification; use legacy raw resources.", e, temp)
         null
+    }
+}
+
+internal fun replaceTargetDb(
+    temp: File,
+    target: File,
+    recoverTarget: (File) -> Unit = ::recoverTargetDb,
+    renameFile: (File, File) -> Unit = { source, destination ->
+        Os.rename(source.absolutePath, destination.absolutePath)
+    },
+) {
+    if (target.exists()) {
+        recoverTarget(target)
+    }
+    for (suffix in SQLITE_SIDECAR_SUFFIXES) {
+        val sidecar = File("${target.path}$suffix")
+        if (sidecar.exists() && !sidecar.delete() && sidecar.exists()) {
+            throw IOException("Cannot delete obsolete SQLite sidecar '${sidecar.name}'.")
+        }
+    }
+    renameFile(temp, target)
+    for (suffix in SQLITE_SIDECAR_SUFFIXES) {
+        val sidecar = File("${temp.path}$suffix")
+        if (sidecar.exists()) {
+            sidecar.delete()
+        }
+    }
+}
+
+private fun recoverTargetDb(target: File) {
+    SQLiteDatabase.openDatabase(
+        target.absolutePath,
+        null,
+        SQLiteDatabase.OPEN_READWRITE,
+    ) {
+        throw SQLiteDatabaseCorruptException("Cannot recover target GTFS static DB '${target.name}'.")
+    }.use { db ->
+        db.version
     }
 }
 

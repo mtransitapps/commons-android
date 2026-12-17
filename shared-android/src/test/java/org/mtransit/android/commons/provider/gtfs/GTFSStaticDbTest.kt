@@ -2,10 +2,13 @@ package org.mtransit.android.commons.provider.gtfs
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.argumentCaptor
@@ -15,7 +18,11 @@ import org.mockito.kotlin.mock
 import org.mtransit.commons.GTFSCommons
 import org.mtransit.commons.GTFSStaticBundleManifest
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.lang.reflect.Modifier
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 
@@ -111,5 +118,130 @@ class GTFSStaticDbTest {
             ),
             bindArgsCaptor.firstValue.toList(),
         )
+    }
+
+    @Test
+    fun `replaceTargetDb recovers target, clears obsolete sidecars before rename, and cleans temp sidecars`() {
+        val dir = Files.createTempDirectory("gtfs-static-db-test").toFile()
+        try {
+            val target = File(dir, "gtfs_rts.db").apply { writeText("old-db") }
+            val targetJournal = File("${target.path}-journal").apply { writeText("hot-journal") }
+            val targetWal = File("${target.path}-wal").apply { writeText("old-wal") }
+            val targetShm = File("${target.path}-shm").apply { writeText("old-shm") }
+            val temp = File(dir, "gtfs_rts.db.static.tmp").apply { writeText("new-db") }
+            val tempJournal = File("${temp.path}-journal").apply { writeText("temp-journal") }
+
+            val events = mutableListOf<String>()
+            replaceTargetDb(
+                temp = temp,
+                target = target,
+                recoverTarget = { file ->
+                    assertEquals(target, file)
+                    assertTrue(targetJournal.exists())
+                    events.add("recover")
+                },
+                renameFile = { source, destination ->
+                    assertFalse(targetJournal.exists())
+                    assertFalse(targetWal.exists())
+                    assertFalse(targetShm.exists())
+                    events.add("rename")
+                    Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                },
+            )
+
+            assertEquals(listOf("recover", "rename"), events)
+            assertEquals("new-db", target.readText())
+            assertFalse(targetJournal.exists())
+            assertFalse(targetWal.exists())
+            assertFalse(targetShm.exists())
+            assertFalse(temp.exists())
+            assertFalse(tempJournal.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `replaceTargetDb aborts without renaming when target recovery fails`() {
+        val dir = Files.createTempDirectory("gtfs-static-db-test").toFile()
+        try {
+            val target = File(dir, "gtfs_rts.db").apply { writeText("old-db") }
+            val targetJournal = File("${target.path}-journal").apply { writeText("hot-journal") }
+            val temp = File(dir, "gtfs_rts.db.static.tmp").apply { writeText("new-db") }
+            var renamed = false
+
+            assertThrows(SQLiteException::class.java) {
+                replaceTargetDb(
+                    temp = temp,
+                    target = target,
+                    recoverTarget = { throw SQLiteException("hot journal recovery failed") },
+                    renameFile = { _, _ -> renamed = true },
+                )
+            }
+
+            assertFalse(renamed)
+            assertEquals("old-db", target.readText())
+            assertTrue(targetJournal.exists())
+            assertTrue(temp.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `replaceTargetDb skips recovery when target is absent but removes orphan sidecars before rename`() {
+        val dir = Files.createTempDirectory("gtfs-static-db-test").toFile()
+        try {
+            val target = File(dir, "gtfs_rts.db")
+            val orphanJournal = File("${target.path}-journal").apply { writeText("orphan-journal") }
+            val orphanWal = File("${target.path}-wal").apply { writeText("orphan-wal") }
+            val temp = File(dir, "gtfs_rts.db.static.tmp").apply { writeText("new-db") }
+            var recoverCalled = false
+
+            replaceTargetDb(
+                temp = temp,
+                target = target,
+                recoverTarget = { recoverCalled = true },
+                renameFile = { source, destination ->
+                    assertFalse(orphanJournal.exists())
+                    assertFalse(orphanWal.exists())
+                    Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                },
+            )
+
+            assertFalse(recoverCalled)
+            assertEquals("new-db", target.readText())
+            assertFalse(orphanJournal.exists())
+            assertFalse(orphanWal.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `replaceTargetDb aborts without renaming when obsolete sidecar cannot be deleted`() {
+        val dir = Files.createTempDirectory("gtfs-static-db-test").toFile()
+        try {
+            val target = File(dir, "gtfs_rts.db").apply { writeText("old-db") }
+            val nonEmptyJournalDir = File("${target.path}-journal").apply { mkdirs() }
+            File(nonEmptyJournalDir, "locked").writeText("keep")
+            val temp = File(dir, "gtfs_rts.db.static.tmp").apply { writeText("new-db") }
+            var renamed = false
+
+            assertThrows(IOException::class.java) {
+                replaceTargetDb(
+                    temp = temp,
+                    target = target,
+                    recoverTarget = {},
+                    renameFile = { _, _ -> renamed = true },
+                )
+            }
+
+            assertFalse(renamed)
+            assertEquals("old-db", target.readText())
+            assertTrue(nonEmptyJournalDir.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
