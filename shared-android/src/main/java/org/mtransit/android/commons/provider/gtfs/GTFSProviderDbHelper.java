@@ -164,19 +164,25 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	private final Object staticDbDeployLock = new Object();
 
 	private volatile boolean staticDbChecked;
+	private volatile boolean staticDbDeployed;
 
 	private void ensureStaticDbDeployed() {
 		if (staticDbChecked) return;
 		synchronized (staticDbDeployLock) {
 			if (staticDbChecked) return;
-			deployStaticDb();
+			staticDbDeployed = deployStaticDb();
 			staticDbChecked = true;
 		}
 	}
 
 	@VisibleForTesting
-	void deployStaticDb() {
-		GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context));
+	boolean deployStaticDb() {
+		return GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context)) != null;
+	}
+
+	public boolean isStaticDbDeployed() {
+		ensureStaticDbDeployed();
+		return staticDbDeployed;
 	}
 
 	@NonNull
@@ -212,6 +218,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 		}
 		db.execSQL(T_SERVICE_DATES_SQL_DROP);
 		db.execSQL(T_ROUTE_DIRECTION_STOP_STATUS_SQL_DROP);
+		GTFSStaticDb.dropStaticTables(db);
 		initAllDbTables(db, true);
 	}
 

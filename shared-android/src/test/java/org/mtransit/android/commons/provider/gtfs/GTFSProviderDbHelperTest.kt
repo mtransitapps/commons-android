@@ -43,11 +43,12 @@ class GTFSProviderDbHelperTest {
         val error = AtomicReference<Throwable>()
 
         val helper = object : GTFSProviderDbHelper(context) {
-            override fun deployStaticDb() {
+            override fun deployStaticDb(): Boolean {
                 deployCount.incrementAndGet()
                 deployStarted.countDown()
                 assertTrue(allowDeployFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
                 deployCompleted.set(true)
+                return true
             }
         }
 
@@ -93,7 +94,7 @@ class GTFSProviderDbHelperTest {
         val error = AtomicReference<Throwable>()
 
         val h2 = object : GTFSProviderDbHelper(context) {
-            override fun deployStaticDb() {
+            override fun deployStaticDb(): Boolean {
                 assertTrue(h1EnteredDeployment.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
                 h2WaitingForDeployment.countDown()
                 val h2EnteredDeploymentLock = AtomicBoolean(false)
@@ -101,6 +102,7 @@ class GTFSProviderDbHelperTest {
                     h2EnteredDeploymentLock.set(true)
                 }
                 assertTrue(h2EnteredDeploymentLock.get())
+                return true
             }
 
             @Synchronized
@@ -111,12 +113,13 @@ class GTFSProviderDbHelperTest {
         }
 
         val h1 = object : GTFSProviderDbHelper(context) {
-            override fun deployStaticDb() {
+            override fun deployStaticDb(): Boolean {
                 synchronized(deploymentLock) {
                     h1EnteredDeployment.countDown()
                     assertTrue(h2WaitingForDeployment.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
                     h2.close()
                 }
+                return true
             }
 
             @Synchronized
@@ -142,6 +145,40 @@ class GTFSProviderDbHelperTest {
                 assertNull(error.get())
                 assertTrue(h2Closed.get())
             }
+        }
+    }
+
+    @Test
+    fun `isStaticDbDeployed retains false when deployment fails`() {
+        val deployCount = AtomicInteger(0)
+        val helper = object : GTFSProviderDbHelper(context) {
+            override fun deployStaticDb(): Boolean {
+                deployCount.incrementAndGet()
+                return false
+            }
+        }
+
+        helper.use { dbHelper ->
+            assertFalse(dbHelper.isStaticDbDeployed)
+            assertFalse(dbHelper.isStaticDbDeployed)
+            assertEquals(1, deployCount.get())
+        }
+    }
+
+    @Test
+    fun `isStaticDbDeployed retains true when deployment succeeds`() {
+        val deployCount = AtomicInteger(0)
+        val helper = object : GTFSProviderDbHelper(context) {
+            override fun deployStaticDb(): Boolean {
+                deployCount.incrementAndGet()
+                return true
+            }
+        }
+
+        helper.use { dbHelper ->
+            assertTrue(dbHelper.isStaticDbDeployed)
+            assertTrue(dbHelper.isStaticDbDeployed)
+            assertEquals(1, deployCount.get())
         }
     }
 

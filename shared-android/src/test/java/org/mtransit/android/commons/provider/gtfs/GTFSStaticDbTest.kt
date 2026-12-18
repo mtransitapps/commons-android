@@ -15,6 +15,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mtransit.commons.GTFSCommons
 import org.mtransit.commons.GTFSStaticBundleManifest
 import java.io.ByteArrayOutputStream
@@ -265,5 +266,17 @@ class GTFSStaticDbTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `dropStaticTables drops all static payload and metadata tables`() {
+        val db = mock<SQLiteDatabase>()
+
+        GTFSStaticDb.dropStaticTables(db)
+
+        verify(db).execSQL("DROP TABLE IF EXISTS ${GTFSCommons.T_SCHEDULE_STOP}")
+        verify(db).execSQL("DROP TABLE IF EXISTS ${GTFSCommons.T_FREQUENCY_ROUTE}")
+        verify(db).execSQL("DROP TABLE IF EXISTS ${GTFSCommons.T_STATIC_META}")
+        verify(db).execSQL("DROP TABLE IF EXISTS $DEPLOYED_TABLE")
     }
 }

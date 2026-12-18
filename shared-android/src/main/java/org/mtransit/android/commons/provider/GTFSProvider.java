@@ -7,7 +7,6 @@ import android.content.UriMatcher;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.text.TextUtils;
 
@@ -326,7 +325,7 @@ public class GTFSProvider extends AgencyProvider implements
 	}
 
 	@NonNull
-	private SQLiteOpenHelper getDBHelper() {
+	private GTFSProviderDbHelper getDBHelper() {
 		return getDBHelper(requireContextCompat());
 	}
 
@@ -458,10 +457,18 @@ public class GTFSProvider extends AgencyProvider implements
 	}
 
 	@Nullable
+	private InputStream openStaticPayload(@NonNull String table, long id) {
+		final GTFSProviderDbHelper helper = getDBHelper();
+		if (!helper.isStaticDbDeployed()) {
+			return null;
+		}
+		return GTFSStaticDb.openPayload(helper.getReadableDatabase(), table, id);
+	}
+
+	@Nullable
 	public InputStream getScheduleStopInputStream(int stopId, @NonNull String legacyFileName) {
 		try {
-			final InputStream staticInputStream = GTFSStaticDb.openPayload(
-					getReadDB(),
+			final InputStream staticInputStream = openStaticPayload(
 					GTFSCommons.T_SCHEDULE_STOP,
 					stopId
 			);
@@ -478,8 +485,7 @@ public class GTFSProvider extends AgencyProvider implements
 	@Nullable
 	public InputStream getFrequencyRouteInputStream(long routeId, @NonNull String legacyFileName) {
 		try {
-			final InputStream staticInputStream = GTFSStaticDb.openPayload(
-					getReadDB(),
+			final InputStream staticInputStream = openStaticPayload(
 					GTFSCommons.T_FREQUENCY_ROUTE,
 					routeId
 			);

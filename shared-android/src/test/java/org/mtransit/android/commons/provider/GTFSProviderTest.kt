@@ -2,6 +2,7 @@ package org.mtransit.android.commons.provider
 
 import android.content.Context
 import android.content.res.Resources
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,12 +15,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.whenever
 import org.mtransit.android.commons.provider.gtfs.GTFSProviderDbHelper
+import org.mtransit.commons.GTFSCommons
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,6 +33,9 @@ private const val TIMEOUT_SECONDS = 5L
 private const val JOIN_TIMEOUT_MS = 5000L
 private const val INIT_DELAY_MS = 50L
 private const val BLOCKED_WAIT_MS = 150L
+private const val TEST_STOP_ID = 1
+private const val TEST_ROUTE_ID = 42L
+private const val LEGACY_RAW_RES_ID = 123
 
 class GTFSProviderTest {
 
@@ -289,6 +295,96 @@ class GTFSProviderTest {
         assertNotNull(closeException.get())
         assertNotNull(secondThreadHelper.get())
         assertNotSame(firstHelper, secondThreadHelper.get())
+    }
+
+    @Test
+    fun `getScheduleStopInputStream skips static DB and uses legacy raw resource when deployment failed`() {
+        val resources = context.resources
+        whenever(context.packageName).thenReturn("org.mtransit.test")
+        whenever(resources.getIdentifier("legacy_stop", "raw", "org.mtransit.test")).thenReturn(LEGACY_RAW_RES_ID)
+        whenever(resources.openRawResource(LEGACY_RAW_RES_ID)).thenReturn("legacy-stop".byteInputStream())
+
+        val provider = spy(GTFSProvider())
+        doReturn(context).whenever(provider).requireContextCompat()
+        doAnswer { invocation ->
+            object : GTFSProviderDbHelper(invocation.getArgument(0)) {
+                override fun isStaticDbDeployed(): Boolean = false
+
+                override fun getReadableDatabase(): SQLiteDatabase {
+                    throw AssertionError("getReadableDatabase should not be called when static DB deployment failed")
+                }
+            }
+        }.whenever(provider).getNewDbHelper(any())
+
+        val result = provider.getScheduleStopInputStream(TEST_STOP_ID, "legacy_stop")
+            ?.bufferedReader()
+            ?.readText()
+
+        assertEquals("legacy-stop", result)
+    }
+
+    @Test
+    fun `getFrequencyRouteInputStream skips static DB and uses legacy raw resource when deployment failed`() {
+        val resources = context.resources
+        whenever(context.packageName).thenReturn("org.mtransit.test")
+        whenever(resources.getIdentifier("legacy_freq", "raw", "org.mtransit.test")).thenReturn(LEGACY_RAW_RES_ID)
+        whenever(resources.openRawResource(LEGACY_RAW_RES_ID)).thenReturn("legacy-freq".byteInputStream())
+
+        val provider = spy(GTFSProvider())
+        doReturn(context).whenever(provider).requireContextCompat()
+        doAnswer { invocation ->
+            object : GTFSProviderDbHelper(invocation.getArgument(0)) {
+                override fun isStaticDbDeployed(): Boolean = false
+
+                override fun getReadableDatabase(): SQLiteDatabase {
+                    throw AssertionError("getReadableDatabase should not be called when static DB deployment failed")
+                }
+            }
+        }.whenever(provider).getNewDbHelper(any())
+
+        val result = provider.getFrequencyRouteInputStream(TEST_ROUTE_ID, "legacy_freq")
+            ?.bufferedReader()
+            ?.readText()
+
+        assertEquals("legacy-freq", result)
+    }
+
+    @Test
+    fun `getScheduleStopInputStream reads static DB when deployment succeeded`() {
+        val cursor = mock<Cursor>()
+        whenever(cursor.moveToFirst()).thenReturn(true)
+        whenever(cursor.getInt(0)).thenReturn(GTFSCommons.PAYLOAD_ENCODING_RAW)
+        whenever(cursor.getBlob(1)).thenReturn("static-stop".toByteArray())
+
+        val db = mock<SQLiteDatabase>()
+        whenever(
+            db.query(
+                any(),
+                any(),
+                any(),
+                any(),
+                anyOrNull(),
+                anyOrNull(),
+                anyOrNull(),
+                anyOrNull(),
+            )
+        ).thenReturn(cursor)
+
+        val provider = spy(GTFSProvider())
+        doReturn(context).whenever(provider).requireContextCompat()
+        doAnswer { invocation ->
+            object : GTFSProviderDbHelper(invocation.getArgument(0)) {
+                override fun isStaticDbDeployed(): Boolean = true
+
+                override fun getReadableDatabase(): SQLiteDatabase = db
+            }
+        }.whenever(provider).getNewDbHelper(any())
+
+        val result = provider.getScheduleStopInputStream(TEST_STOP_ID, "legacy_stop")
+            ?.bufferedReader()
+            ?.readText()
+
+        assertEquals("static-stop", result)
     }
 
     private fun startThread(

@@ -8,6 +8,7 @@ import org.mtransit.android.commons.MTLogK
 import org.mtransit.commons.FeatureFlags
 import org.mtransit.commons.GTFSCommons
 import org.mtransit.commons.GTFSStaticBundleManifest
+import org.mtransit.commons.sql.SQLUtils
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -25,6 +26,14 @@ object GTFSStaticDb : MTLogK.Loggable {
     @Synchronized
     fun deployIfNeeded(context: Context, dbName: String, dbVersion: Int): GTFSStaticBundleManifest? =
         deployStaticDbIfNeeded(context, dbName, dbVersion)
+
+    @JvmStatic
+    fun dropStaticTables(db: SQLiteDatabase) {
+        db.execSQL(SQLUtils.getSQLDropIfExistsQuery(GTFSCommons.T_SCHEDULE_STOP))
+        db.execSQL(SQLUtils.getSQLDropIfExistsQuery(GTFSCommons.T_FREQUENCY_ROUTE))
+        db.execSQL(SQLUtils.getSQLDropIfExistsQuery(GTFSCommons.T_STATIC_META))
+        db.execSQL(SQLUtils.getSQLDropIfExistsQuery(DEPLOYED_TABLE))
+    }
 
     @JvmStatic
     fun openPayload(db: SQLiteDatabase, table: String, id: Long): InputStream? {
