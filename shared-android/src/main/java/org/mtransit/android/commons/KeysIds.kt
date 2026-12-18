@@ -19,6 +19,5 @@ object KeysIds : MTLogK.Loggable {
     const val ONE_BUS_AWAY_API_KEY = "one_bus_away_api_key"
 
     // custom
-    const val CA_SUDBURY_TRANSIT_AUTH_TOKEN = "greater_sudbury_auth_token"
     const val CA_WINNIPEG_TRANSIT_API_KEY = "ca_winnipeg_transit_api_key" // news & status
 }
