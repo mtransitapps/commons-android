@@ -7,6 +7,7 @@ import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
@@ -136,7 +137,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	private static final String T_SERVICE_DATES_SQL_DROP = GTFSCommons.getT_SERVICE_DATES_SQL_DROP();
 
 	static final String T_ROUTE_DIRECTION_STOP_STATUS = StatusProvider.StatusDbHelper.T_STATUS;
-	private static final String T_ROUTE_DIRECTION_STOP_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_ROUTE_DIRECTION_STOP_STATUS).build();
+	static final String T_ROUTE_DIRECTION_STOP_STATUS_SQL_CREATE = StatusProvider.StatusDbHelper.getSqlCreateBuilder(T_ROUTE_DIRECTION_STOP_STATUS).build();
 	private static final String T_ROUTE_DIRECTION_STOP_STATUS_SQL_DROP = SqlUtils.getSQLDropIfExistsQuery(T_ROUTE_DIRECTION_STOP_STATUS);
 
 	@NonNull
@@ -159,6 +160,45 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 		this.context = context;
 	}
 
+	@NonNull
+	private final Object staticDbDeployLock = new Object();
+
+	private volatile boolean staticDbChecked;
+	private volatile boolean staticDbDeployed;
+
+	private void ensureStaticDbDeployed() {
+		if (staticDbChecked) return;
+		synchronized (staticDbDeployLock) {
+			if (staticDbChecked) return;
+			staticDbDeployed = deployStaticDb();
+			staticDbChecked = true;
+		}
+	}
+
+	@VisibleForTesting
+	boolean deployStaticDb() {
+		return GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context)) != null;
+	}
+
+	public boolean isStaticDbDeployed() {
+		ensureStaticDbDeployed();
+		return staticDbDeployed;
+	}
+
+	@NonNull
+	@Override
+	public SQLiteDatabase getReadableDatabase() {
+		ensureStaticDbDeployed();
+		return super.getReadableDatabase();
+	}
+
+	@NonNull
+	@Override
+	public SQLiteDatabase getWritableDatabase() {
+		ensureStaticDbDeployed();
+		return super.getWritableDatabase();
+	}
+
 	@Override
 	public void onCreateMT(@NonNull SQLiteDatabase db) {
 		initAllDbTables(db, false);
@@ -178,6 +218,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 		}
 		db.execSQL(T_SERVICE_DATES_SQL_DROP);
 		db.execSQL(T_ROUTE_DIRECTION_STOP_STATUS_SQL_DROP);
+		GTFSStaticDb.dropStaticTables(db);
 		initAllDbTables(db, true);
 	}
 

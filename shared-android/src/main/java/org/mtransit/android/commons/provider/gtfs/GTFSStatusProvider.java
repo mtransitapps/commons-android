@@ -438,12 +438,10 @@ public class GTFSStatusProvider implements MTLog.Loggable {
 		final Context context = provider.requireContextCompat();
 		String fileName = String.format(getSTOP_SCHEDULE_RAW_FILE_FORMAT(context), stopId);
 		try {
-			@SuppressLint("DiscouragedApi")
-			int fileId = context.getResources().getIdentifier(fileName, STOP_SCHEDULE_RAW_FILE_TYPE, context.getPackageName());
-			if (fileId == 0) {
+			InputStream is = provider.getScheduleStopInputStream(stopId, fileName);
+			if (is == null) {
 				return result;
 			}
-			InputStream is = context.getResources().openRawResource(fileId);
 			br = new BufferedReader(new InputStreamReader(is, FileUtils.getUTF8()), 8192);
 			String[] lineItems;
 			String lineServiceIdOrInt;
@@ -692,12 +690,10 @@ public class GTFSStatusProvider implements MTLog.Loggable {
 		Long tEndTimeInMs;
 		Integer tHeadway;
 		try {
-			@SuppressLint("DiscouragedApi")
-			int fileId = context.getResources().getIdentifier(fileName, ROUTE_FREQUENCY_RAW_FILE_TYPE, context.getPackageName());
-			if (fileId == 0) {
+			is = provider.getFrequencyRouteInputStream(routeId, fileName);
+			if (is == null) {
 				return result;
 			}
-			is = context.getResources().openRawResource(fileId);
 			br = new BufferedReader(new InputStreamReader(is, FileUtils.getUTF8()), 8192);
 			while ((line = br.readLine()) != null) {
 				try {

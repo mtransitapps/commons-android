@@ -7,13 +7,13 @@ import android.content.UriMatcher;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
+import androidx.annotation.VisibleForTesting;
 import androidx.collection.ArrayMap;
 
 import org.mtransit.android.commons.AppUpdateUtils;
@@ -34,13 +34,16 @@ import org.mtransit.android.commons.provider.gtfs.GTFSCurrentNextProvider;
 import org.mtransit.android.commons.provider.gtfs.GTFSPOIProvider;
 import org.mtransit.android.commons.provider.gtfs.GTFSProviderDbHelper;
 import org.mtransit.android.commons.provider.gtfs.GTFSRDSProvider;
+import org.mtransit.android.commons.provider.gtfs.GTFSStaticDb;
 import org.mtransit.android.commons.provider.gtfs.GTFSScheduleTimestampsProvider;
 import org.mtransit.android.commons.provider.gtfs.GTFSStatusProvider;
 import org.mtransit.android.commons.provider.poi.POIProviderContract;
 import org.mtransit.android.commons.provider.scheduletimestamp.ScheduleTimestampsProviderContract;
 import org.mtransit.android.commons.provider.status.StatusProviderContract;
+import org.mtransit.commons.GTFSCommons;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 
 @SuppressWarnings("WeakerAccess")
@@ -62,10 +65,15 @@ public class GTFSProvider extends AgencyProvider implements
 
 	protected static final int ROUTE_LOGO = 10;
 
+	@NonNull
+	private static final Object DB_HELPER_LOCK = new Object();
+
 	@Nullable
 	private static GTFSProviderDbHelper dbHelper;
 
-	private static int currentDbVersion = -1;
+	private static int activeResetCount = 0;
+
+	private static volatile int currentDbVersion = -1;
 
 	@Nullable
 	private static UriMatcher uriMatcher = null;
@@ -238,11 +246,39 @@ public class GTFSProvider extends AgencyProvider implements
 		areaMaxLat = null;
 		areaMinLng = null;
 		areaMaxLng = null;
-		if (dbHelper != null) {
-			dbHelper.close();
+		final GTFSProviderDbHelper helperToClose;
+		synchronized (DB_HELPER_LOCK) {
+			activeResetCount++;
+			helperToClose = dbHelper;
 			dbHelper = null;
 		}
-		SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
+		try {
+			if (helperToClose != null) {
+				helperToClose.close();
+			}
+			SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
+		} finally {
+			synchronized (DB_HELPER_LOCK) {
+				activeResetCount--;
+				if (activeResetCount == 0) {
+					DB_HELPER_LOCK.notifyAll();
+				}
+			}
+		}
+	}
+
+	private static void awaitResetLocked() {
+		boolean interrupted = false;
+		while (activeResetCount > 0) {
+			try {
+				DB_HELPER_LOCK.wait();
+			} catch (InterruptedException e) {
+				interrupted = true;
+			}
+		}
+		if (interrupted) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	@Override
@@ -254,27 +290,42 @@ public class GTFSProvider extends AgencyProvider implements
 		}
 	}
 
+	@VisibleForTesting
 	@NonNull
-	private GTFSProviderDbHelper getDBHelper(@NonNull Context context) {
-		if (dbHelper == null) { // initialize
-			dbHelper = getNewDbHelper(context);
-			currentDbVersion = getCurrentDbVersion(context);
-		} else { // reset
-			try {
-				if (currentDbVersion != getCurrentDbVersion(context)) {
-					dbHelper.close();
-					dbHelper = null;
-					return getDBHelper(context);
+	GTFSProviderDbHelper getDBHelper(@NonNull Context context) {
+		GTFSProviderDbHelper helperToClose = null;
+		final GTFSProviderDbHelper helper;
+		synchronized (DB_HELPER_LOCK) {
+			awaitResetLocked();
+			if (dbHelper == null) { // initialize
+				dbHelper = getNewDbHelper(context);
+				currentDbVersion = getCurrentDbVersion(context);
+			} else { // reset
+				try {
+					final int newDbVersion = getCurrentDbVersion(context);
+					if (currentDbVersion != newDbVersion) {
+						helperToClose = dbHelper;
+						dbHelper = getNewDbHelper(context);
+						currentDbVersion = newDbVersion;
+					}
+				} catch (Exception e) { // fail if locked, will try again later
+					MTLog.w(this, e, "Can't check DB version!");
 				}
+			}
+			helper = dbHelper;
+		}
+		if (helperToClose != null) {
+			try {
+				helperToClose.close();
 			} catch (Exception e) { // fail if locked, will try again later
-				MTLog.w(this, e, "Can't check DB version!");
+				MTLog.w(this, e, "Can't close old DB helper!");
 			}
 		}
-		return dbHelper;
+		return helper;
 	}
 
 	@NonNull
-	private SQLiteOpenHelper getDBHelper() {
+	private GTFSProviderDbHelper getDBHelper() {
 		return getDBHelper(requireContextCompat());
 	}
 
@@ -403,6 +454,55 @@ public class GTFSProvider extends AgencyProvider implements
 	@Override
 	public long getPoiValidityInMs() {
 		return GTFSPOIProvider.getPOIValidityInMs(this);
+	}
+
+	@Nullable
+	private InputStream openStaticPayload(@NonNull String table, long id) {
+		final GTFSProviderDbHelper helper = getDBHelper();
+		if (!helper.isStaticDbDeployed()) {
+			return null;
+		}
+		return openStaticPayload(helper.getReadableDatabase(), table, id);
+	}
+
+	@VisibleForTesting
+	@Nullable
+	InputStream openStaticPayload(@NonNull SQLiteDatabase db, @NonNull String table, long id) {
+		return GTFSStaticDb.openPayload(db, table, id);
+	}
+
+	@Nullable
+	public InputStream getScheduleStopInputStream(int stopId, @NonNull String legacyFileName) {
+		try {
+			final InputStream staticInputStream = openStaticPayload(
+					GTFSCommons.T_SCHEDULE_STOP,
+					stopId
+			);
+			if (staticInputStream != null) return staticInputStream;
+		} catch (Exception e) {
+			MTLog.w(LOG_TAG, e, "Error reading schedule stop from static DB, falling back to legacy file.");
+		}
+		final Context context = requireContextCompat();
+		@SuppressLint("DiscouragedApi")
+		final int fileId = context.getResources().getIdentifier(legacyFileName, "raw", context.getPackageName());
+		return fileId == 0 ? null : context.getResources().openRawResource(fileId);
+	}
+
+	@Nullable
+	public InputStream getFrequencyRouteInputStream(long routeId, @NonNull String legacyFileName) {
+		try {
+			final InputStream staticInputStream = openStaticPayload(
+					GTFSCommons.T_FREQUENCY_ROUTE,
+					routeId
+			);
+			if (staticInputStream != null) return staticInputStream;
+		} catch (Exception e) {
+			MTLog.w(LOG_TAG, e, "Error reading frequency route from static DB, falling back to legacy file.");
+		}
+		final Context context = requireContextCompat();
+		@SuppressLint("DiscouragedApi")
+		final int fileId = context.getResources().getIdentifier(legacyFileName, "raw", context.getPackageName());
+		return fileId == 0 ? null : context.getResources().openRawResource(fileId);
 	}
 
 	@Nullable
