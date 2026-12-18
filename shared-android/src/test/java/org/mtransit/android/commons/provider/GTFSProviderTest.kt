@@ -2,7 +2,6 @@ package org.mtransit.android.commons.provider
 
 import android.content.Context
 import android.content.res.Resources
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,11 +14,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mtransit.android.commons.provider.gtfs.GTFSProviderDbHelper
 import org.mtransit.commons.GTFSCommons
@@ -351,25 +350,7 @@ class GTFSProviderTest {
 
     @Test
     fun `getScheduleStopInputStream reads static DB when deployment succeeded`() {
-        val cursor = mock<Cursor>()
-        whenever(cursor.moveToFirst()).thenReturn(true)
-        whenever(cursor.getInt(0)).thenReturn(GTFSCommons.PAYLOAD_ENCODING_RAW)
-        whenever(cursor.getBlob(1)).thenReturn("static-stop".toByteArray())
-
         val db = mock<SQLiteDatabase>()
-        whenever(
-            db.query(
-                any(),
-                any(),
-                any(),
-                any(),
-                anyOrNull(),
-                anyOrNull(),
-                anyOrNull(),
-                anyOrNull(),
-            )
-        ).thenReturn(cursor)
-
         val provider = spy(GTFSProvider())
         doReturn(context).whenever(provider).requireContextCompat()
         doAnswer { invocation ->
@@ -379,12 +360,44 @@ class GTFSProviderTest {
                 override fun getReadableDatabase(): SQLiteDatabase = db
             }
         }.whenever(provider).getNewDbHelper(any())
+        doReturn("static-stop".byteInputStream()).whenever(provider).openStaticPayload(
+            db,
+            GTFSCommons.T_SCHEDULE_STOP,
+            TEST_STOP_ID.toLong(),
+        )
 
         val result = provider.getScheduleStopInputStream(TEST_STOP_ID, "legacy_stop")
             ?.bufferedReader()
             ?.readText()
 
         assertEquals("static-stop", result)
+        verify(provider).openStaticPayload(db, GTFSCommons.T_SCHEDULE_STOP, TEST_STOP_ID.toLong())
+    }
+
+    @Test
+    fun `getFrequencyRouteInputStream reads static DB when deployment succeeded`() {
+        val db = mock<SQLiteDatabase>()
+        val provider = spy(GTFSProvider())
+        doReturn(context).whenever(provider).requireContextCompat()
+        doAnswer { invocation ->
+            object : GTFSProviderDbHelper(invocation.getArgument(0)) {
+                override fun isStaticDbDeployed(): Boolean = true
+
+                override fun getReadableDatabase(): SQLiteDatabase = db
+            }
+        }.whenever(provider).getNewDbHelper(any())
+        doReturn("static-freq".byteInputStream()).whenever(provider).openStaticPayload(
+            db,
+            GTFSCommons.T_FREQUENCY_ROUTE,
+            TEST_ROUTE_ID,
+        )
+
+        val result = provider.getFrequencyRouteInputStream(TEST_ROUTE_ID, "legacy_freq")
+            ?.bufferedReader()
+            ?.readText()
+
+        assertEquals("static-freq", result)
+        verify(provider).openStaticPayload(db, GTFSCommons.T_FREQUENCY_ROUTE, TEST_ROUTE_ID)
     }
 
     private fun startThread(

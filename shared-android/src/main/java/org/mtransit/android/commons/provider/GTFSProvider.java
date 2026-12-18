@@ -462,7 +462,13 @@ public class GTFSProvider extends AgencyProvider implements
 		if (!helper.isStaticDbDeployed()) {
 			return null;
 		}
-		return GTFSStaticDb.openPayload(helper.getReadableDatabase(), table, id);
+		return openStaticPayload(helper.getReadableDatabase(), table, id);
+	}
+
+	@VisibleForTesting
+	@Nullable
+	InputStream openStaticPayload(@NonNull SQLiteDatabase db, @NonNull String table, long id) {
+		return GTFSStaticDb.openPayload(db, table, id);
 	}
 
 	@Nullable
