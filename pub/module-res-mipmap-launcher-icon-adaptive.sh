@@ -33,11 +33,14 @@ TYPE=-1
 if [ -f "$GTFS_RDS_VALUES_GEN_FILE" ]; then #1st because color computed
   echoDebug "> Agency file: '$GTFS_RDS_VALUES_GEN_FILE'."
   # https://github.com/mtransitapps/parser/blob/master/src/main/java/org/mtransit/parser/gtfs/data/GRouteType.kt
-  TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE")
+  TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_extended_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE" 2>/dev/null)
+  if [ -z "$TYPE" ]; then
+    TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE")
+  fi
 elif [ -f "$AGENCY_JSON_FILE" ]; then
   echoDebug "> Agency file: '$AGENCY_JSON_FILE'."
   # https://github.com/mtransitapps/parser/blob/master/src/main/java/org/mtransit/parser/gtfs/data/GRouteType.kt
-  TYPE=$(jq '.target_route_type_id // empty' "$AGENCY_JSON_FILE")
+  TYPE=$(jq -r '.extended_target_route_type_id // .target_route_type_id // empty' "$AGENCY_JSON_FILE")
 elif [ -f "$BIKE_STATION_VALUES_FILE" ]; then
   echoDebug "> Agency file: '$BIKE_STATION_VALUES_FILE'."
   TYPE=$(xmllint --xpath "//resources/integer[@name='bike_station_agency_type']/text()" "$BIKE_STATION_VALUES_FILE")
@@ -52,7 +55,7 @@ if [ -z "$TYPE" ]; then
 fi
 
 SOURCE=$(case $TYPE in
-  "0") echo "$ROOT_DIR/commons-android/pub/module-hi-res-app-icon-light-rail.svg" ;;
+  "0" | "900") echo "$ROOT_DIR/commons-android/pub/module-hi-res-app-icon-light-rail.svg" ;;
   "1") echo "$ROOT_DIR/commons-android/pub/module-hi-res-app-icon-subway.svg" ;;
   "2") echo "$ROOT_DIR/commons-android/pub/module-hi-res-app-icon-train.svg" ;;
   "3") echo "$ROOT_DIR/commons-android/pub/module-hi-res-app-icon-bus.svg" ;;
