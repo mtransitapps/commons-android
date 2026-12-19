@@ -87,8 +87,8 @@ if [ -f $GTFS_RDS_VALUES_GEN_FILE ]; then #1st because color computed
   echo "> Agency file: '$GTFS_RDS_VALUES_GEN_FILE'."
   COLOR=$(xmllint --xpath "//resources/string[@name='gtfs_rts_color']/text()" "$GTFS_RDS_VALUES_GEN_FILE")
   # https://github.com/mtransitapps/parser/blob/master/src/main/java/org/mtransit/parser/gtfs/data/GRouteType.kt
-  TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_extended_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE" 2>/dev/null)
-  if [ -z "$TYPE" ]; then
+  TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_extended_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE" 2>/dev/null || true)
+  if [ -z "$TYPE" ] || [ "$TYPE" = "-1" ]; then
     TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE")
   fi
 elif [ -f $AGENCY_JSON_FILE ]; then
