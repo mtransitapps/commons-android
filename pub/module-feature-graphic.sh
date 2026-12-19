@@ -83,18 +83,18 @@ BIKE_STATION_VALUES_FILE="$RES_DIR/values/bike_station_values.xml";
 AGENCY_JSON_FILE="$ROOT_DIR/config/gtfs/agency.json";
 COLOR=""
 TYPE=-1
+EXT_TYPE=-1
 if [ -f $GTFS_RDS_VALUES_GEN_FILE ]; then #1st because color computed
   echo "> Agency file: '$GTFS_RDS_VALUES_GEN_FILE'."
   COLOR=$(xmllint --xpath "//resources/string[@name='gtfs_rts_color']/text()" "$GTFS_RDS_VALUES_GEN_FILE")
   # https://github.com/mtransitapps/parser/blob/master/src/main/java/org/mtransit/parser/gtfs/data/GRouteType.kt
-  TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_extended_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE" 2>/dev/null || true)
-  if [ -z "$TYPE" ] || [ "$TYPE" = "-1" ]; then
-    TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE")
-  fi
+  TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE")
+  EXT_TYPE=$(xmllint --xpath "//resources/integer[@name='gtfs_rts_agency_extended_type']/text()" "$GTFS_RDS_VALUES_GEN_FILE" 2>/dev/null || true)
 elif [ -f $AGENCY_JSON_FILE ]; then
   echo "> Agency file: '$AGENCY_JSON_FILE'."
   # https://github.com/mtransitapps/parser/blob/master/src/main/java/org/mtransit/parser/gtfs/data/GRouteType.kt
-  TYPE=$(jq -r '.extended_target_route_type_id // .target_route_type_id // empty' "$AGENCY_JSON_FILE")
+  TYPE=$(jq '.target_route_type_id // empty' "$AGENCY_JSON_FILE")
+  EXT_TYPE=$(jq -r '.extended_target_route_type_id // empty' "$AGENCY_JSON_FILE")
   COLOR=$(jq -r '.default_color // empty' "$AGENCY_JSON_FILE")
 elif [ -f $BIKE_STATION_VALUES_FILE ]; then
   echo "> Agency file: '$BIKE_STATION_VALUES_FILE'."
@@ -106,6 +106,7 @@ else
 fi
 echo " - color: $COLOR"
 echo " - type: '$TYPE'"
+echo " - extended type: '$EXT_TYPE'"
 if [ -z "$COLOR" ]; then
   echo " > No color found for agency type!"
   exit 1 # error
@@ -115,7 +116,7 @@ fi
 
 SOURCE_GIT_PATH="pub/module-feature-graphic*.svg" # inside commons-android
 SOURCE="$ROOT_DIR/commons-android/pub/module-feature-graphic.svg" # BASE (ALL TYPE LAYERS HIDDEN)
-if [ "$TYPE" -eq 0 ] || [ "$TYPE" -eq 900 ]; then # LIGHT_RAIL or STREETCAR
+if [ "$TYPE" -eq 0 ]; then # LIGHT_RAIL or STREETCAR
   SOURCE="$ROOT_DIR/commons-android/pub/module-feature-graphic-light-rail.svg"
   if [[ "$#" -eq 4 ]]; then
     SOURCE="$ROOT_DIR/commons-android/pub/module-feature-graphic-light-rail-2.svg"
