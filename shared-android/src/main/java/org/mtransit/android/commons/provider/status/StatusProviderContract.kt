@@ -22,6 +22,7 @@ import org.mtransit.commons.model.Secret
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
+// TODO later: ConfigurableProvider (when GTFS db is available in app)
 interface StatusProviderContract : ProviderContract {
 
     companion object {

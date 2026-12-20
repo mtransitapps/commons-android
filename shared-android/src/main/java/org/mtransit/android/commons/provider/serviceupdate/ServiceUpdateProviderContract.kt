@@ -21,6 +21,7 @@ import org.mtransit.android.commons.data.toPOIOrThrow
 import org.mtransit.android.commons.data.toRoute
 import org.mtransit.android.commons.data.toRouteDirection
 import org.mtransit.android.commons.jsonRunCatching
+import org.mtransit.android.commons.provider.common.ConfigurableProvider
 import org.mtransit.android.commons.provider.common.ProviderContract
 import org.mtransit.android.commons.provider.common.sharedJson
 import org.mtransit.android.commons.provider.gtfs.GTFSRealTimeProviderFilter
@@ -32,7 +33,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import org.mtransit.android.commons.data.toJson as toJsonK
 
-interface ServiceUpdateProviderContract : ProviderContract {
+interface ServiceUpdateProviderContract : ProviderContract, ConfigurableProvider {
 
     companion object {
         const val SERVICE_UPDATE_PATH = "service"

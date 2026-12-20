@@ -29,6 +29,7 @@ import org.mtransit.android.commons.data.ServiceUpdates;
 import org.mtransit.android.commons.data.Stop;
 import org.mtransit.android.commons.provider.StmInfoApiProvider.JArrivals;
 import org.mtransit.android.commons.provider.StmInfoApiProvider.JMessages;
+import org.mtransit.android.commons.provider.ca.info.stm.StmInfoApiConfig;
 import org.mtransit.commons.Cleaner;
 
 import java.util.ArrayList;
@@ -60,6 +61,27 @@ public class StmInfoApiProviderTests {
 
 	private RouteDirectionStop rds;
 
+	@Before
+	public void setUp() {
+		provider.config = new StmInfoApiConfig(
+				"agencyId"
+		);
+		Mockito.when(context.getResources()).thenReturn(resources);
+		Mockito.when(resources.getString(R.string.gtfs_rts_agency_id)).thenReturn("org.authority.gtfs");
+		rds = makeRouteDirectionStop(
+				DataSourceTypeId.BUS,
+				DEFAULT_ROUTE,
+				DEFAULT_DIRECTION,
+				DEFAULT_STOP,
+				false
+		);
+	}
+
+	@After
+	public void tearDown() {
+		rds = null;
+	}
+
 	@Test
 	public void test_toJArrivals() {
 		final String jsonString = "{" +
@@ -89,24 +111,6 @@ public class StmInfoApiProviderTests {
 		assertTrue(result.getResults().get(1).isReal());
 		assertTrue(result.getResults().get(1).isRampCancelled());
 		assertFalse(result.getResults().get(1).isOnRequestedDay());
-	}
-
-	@Before
-	public void setUp() {
-		Mockito.when(context.getResources()).thenReturn(resources);
-		Mockito.when(resources.getString(R.string.gtfs_rts_agency_id)).thenReturn("org.authority.gtfs");
-		rds = makeRouteDirectionStop(
-				DataSourceTypeId.BUS,
-				DEFAULT_ROUTE,
-				DEFAULT_DIRECTION,
-				DEFAULT_STOP,
-				false
-		);
-	}
-
-	@After
-	public void tearDown() {
-		rds = null;
 	}
 
 	@Test

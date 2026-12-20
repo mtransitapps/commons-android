@@ -6,8 +6,9 @@ import androidx.annotation.WorkerThread
 import androidx.core.content.edit
 import org.mtransit.android.commons.PreferenceUtils
 
-class GtfsRealTimeStorage(
+class GtfsRealTimeStorage @JvmOverloads constructor(
     context: Context,
+    private val prefix: String? = null,
 ) {
 
     companion object {
@@ -28,47 +29,49 @@ class GtfsRealTimeStorage(
 
     private val prefLcl: SharedPreferences by lazy { PreferenceUtils.getPrefLcl(context.applicationContext) }
 
+    private fun prefKey(key: String) = prefix?.let { "$it:$key" } ?: key
+
     // region Trip Updates (status schedule)
 
     @WorkerThread
     fun getTripUpdateLastUpdateMs(default: Long) =
-        prefLcl.getLong(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_MS, default)
+        prefLcl.getLong(prefKey(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_MS), default)
 
     @WorkerThread
     fun saveTripUpdateLastUpdateMs(lastUpdateInMs: Long?) {
         prefLcl.edit {
-            lastUpdateInMs?.let { putLong(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_MS, it) }
-                ?: remove(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_MS)
+            lastUpdateInMs?.let { putLong(prefKey(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_MS), it) }
+                ?: remove(prefKey(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_MS))
         }
     }
 
     @WorkerThread
     fun getTripUpdateReadFromSourceMs(default: Long) =
-        prefLcl.getLong(PREF_KEY_TRIP_UPDATE_READ_FROM_SOURCE_MS, default)
+        prefLcl.getLong(prefKey(PREF_KEY_TRIP_UPDATE_READ_FROM_SOURCE_MS), default)
 
     @WorkerThread
     fun saveTripUpdateReadFromSourceMs(readFromSourceMs: Long?) {
-        prefLcl.edit { putLong(PREF_KEY_TRIP_UPDATE_READ_FROM_SOURCE_MS, readFromSourceMs ?: 0) }
+        prefLcl.edit { putLong(prefKey(PREF_KEY_TRIP_UPDATE_READ_FROM_SOURCE_MS), readFromSourceMs ?: 0) }
     }
 
     @WorkerThread
     fun getTripUpdateLastUpdateCode(default: Int) =
-        prefLcl.getInt(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_CODE, default)
+        prefLcl.getInt(prefKey(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_CODE), default)
 
     @WorkerThread
     fun saveTripUpdateLastUpdateCode(code: Int) {
-        prefLcl.edit { putInt(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_CODE, code) }
+        prefLcl.edit { putInt(prefKey(PREF_KEY_TRIP_UPDATE_LAST_UPDATE_CODE), code) }
     }
 
     @Suppress("unused") // TODO
     @WorkerThread
     fun getTripUpdateTripIdsOutOfSync(default: Boolean) =
-        prefLcl.getBoolean(PREF_KEY_TRIP_UPDATE_TRIP_IDS_OUT_OF_SYNC, default)
+        prefLcl.getBoolean(prefKey(PREF_KEY_TRIP_UPDATE_TRIP_IDS_OUT_OF_SYNC), default)
 
     @Suppress("unused") // TODO
     @WorkerThread
     fun saveTripUpdateTripIdsOutOfSync(outOfSync: Boolean) {
-        prefLcl.edit { putBoolean(PREF_KEY_TRIP_UPDATE_TRIP_IDS_OUT_OF_SYNC, outOfSync) }
+        prefLcl.edit { putBoolean(prefKey(PREF_KEY_TRIP_UPDATE_TRIP_IDS_OUT_OF_SYNC), outOfSync) }
     }
 
     // end region
@@ -77,32 +80,32 @@ class GtfsRealTimeStorage(
 
     @WorkerThread
     fun getVehicleLocationLastUpdateMs(default: Long) =
-        prefLcl.getLong(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_MS, default)
+        prefLcl.getLong(prefKey(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_MS), default)
 
     @WorkerThread
     fun saveVehicleLocationLastUpdateMs(lastUpdateInMs: Long?) {
         prefLcl.edit {
-            lastUpdateInMs?.let { putLong(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_MS, it) }
-                ?: remove(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_MS)
+            lastUpdateInMs?.let { putLong(prefKey(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_MS), it) }
+                ?: remove(prefKey(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_MS))
         }
     }
 
     @WorkerThread
     fun getVehicleLocationLastUpdateCode(default: Int) =
-        prefLcl.getInt(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_CODE, default)
+        prefLcl.getInt(prefKey(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_CODE), default)
 
     @WorkerThread
     fun saveVehicleLocationLastUpdateCode(code: Int) {
-        prefLcl.edit { putInt(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_CODE, code) }
+        prefLcl.edit { putInt(prefKey(PREF_KEY_VEHICLE_LOCATION_LAST_UPDATE_CODE), code) }
     }
 
     @WorkerThread
     fun getVehicleLocationTripIdsOutOfSync(default: Boolean) =
-        prefLcl.getBoolean(PREF_KEY_VEHICLE_LOCATION_TRIP_IDS_OUT_OF_SYNC, default)
+        prefLcl.getBoolean(prefKey(PREF_KEY_VEHICLE_LOCATION_TRIP_IDS_OUT_OF_SYNC), default)
 
     @WorkerThread
     fun saveVehicleLocationTripIdsOutOfSync(outOfSync: Boolean) {
-        prefLcl.edit { putBoolean(PREF_KEY_VEHICLE_LOCATION_TRIP_IDS_OUT_OF_SYNC, outOfSync) }
+        prefLcl.edit { putBoolean(prefKey(PREF_KEY_VEHICLE_LOCATION_TRIP_IDS_OUT_OF_SYNC), outOfSync) }
     }
 
     // endregion
@@ -111,47 +114,47 @@ class GtfsRealTimeStorage(
 
     @WorkerThread
     fun getServiceUpdateLastUpdateMs(default: Long) =
-        prefLcl.getLong(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS, default)
+        prefLcl.getLong(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS), default)
 
     @WorkerThread
     fun saveServiceUpdateLastUpdateMs(lastUpdateInMs: Long?) {
         prefLcl.edit {
-            lastUpdateInMs?.let { putLong(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS, it) }
-                ?: remove(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS)
+            lastUpdateInMs?.let { putLong(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS), it) }
+                ?: remove(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS))
         }
     }
 
     @WorkerThread
     fun getServiceUpdateLastUpdateCode(default: Int) =
-        prefLcl.getInt(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE, default)
+        prefLcl.getInt(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE), default)
 
     @WorkerThread
     fun saveServiceUpdateLastUpdateCode(code: Int) {
-        prefLcl.edit { putInt(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE, code) }
+        prefLcl.edit { putInt(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE), code) }
     }
 
     @WorkerThread
     fun getServiceUpdateLanguages(default: Set<String>?): Set<String>? =
-        prefLcl.getStringSet(PREF_KEY_SERVICE_UPDATE_LANGUAGES, default)
+        prefLcl.getStringSet(prefKey(PREF_KEY_SERVICE_UPDATE_LANGUAGES), default)
 
     @WorkerThread
     fun saveServiceUpdateLanguages(languages: Set<String>?) {
         prefLcl.edit {
             if (languages == null) {
-                remove(PREF_KEY_SERVICE_UPDATE_LANGUAGES)
+                remove(prefKey(PREF_KEY_SERVICE_UPDATE_LANGUAGES))
             } else {
-                putStringSet(PREF_KEY_SERVICE_UPDATE_LANGUAGES, languages)
+                putStringSet(prefKey(PREF_KEY_SERVICE_UPDATE_LANGUAGES), languages)
             }
         }
     }
 
     @WorkerThread
     fun getServiceUpdateTripIdsOutOfSync(default: Boolean) =
-        prefLcl.getBoolean(PREF_KEY_SERVICE_UPDATE_TRIP_IDS_OUT_OF_SYNC, default)
+        prefLcl.getBoolean(prefKey(PREF_KEY_SERVICE_UPDATE_TRIP_IDS_OUT_OF_SYNC), default)
 
     @WorkerThread
     fun saveServiceUpdateTripIdsOutOfSync(outOfSync: Boolean) {
-        prefLcl.edit { putBoolean(PREF_KEY_SERVICE_UPDATE_TRIP_IDS_OUT_OF_SYNC, outOfSync) }
+        prefLcl.edit { putBoolean(prefKey(PREF_KEY_SERVICE_UPDATE_TRIP_IDS_OUT_OF_SYNC), outOfSync) }
     }
 
     // endregion

@@ -1,6 +1,5 @@
 package org.mtransit.android.commons.data;
 
-import org.jetbrains.annotations.NotNull;
 import org.junit.Before;
 import org.junit.Test;
 import org.mtransit.android.commons.ComparatorUtils;
@@ -8,6 +7,8 @@ import org.mtransit.commons.CommonsApp;
 
 import static org.junit.Assert.assertTrue;
 import static org.mtransit.android.commons.data.RouteDirectionStopTestFixturesKt.mkDefaultPOI;
+
+import androidx.annotation.NonNull;
 
 public class DefaultPOITests {
 
@@ -36,7 +37,7 @@ public class DefaultPOITests {
 		assertTrue(ComparatorUtils.isBefore(thisPOI.compareToAlpha(anotherPOI)));
 	}
 
-	private @NotNull DefaultPOI mkPOI(String name) {
+	private @NonNull DefaultPOI mkPOI(String name) {
 		return mkDefaultPOI(AUTHORITY, -1, -1, -1, -1, -1, 0.0, 0.0, name);
 	}
 }

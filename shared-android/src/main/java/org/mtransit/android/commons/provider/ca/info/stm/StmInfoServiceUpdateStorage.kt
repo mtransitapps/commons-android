@@ -9,8 +9,9 @@ import org.mtransit.android.commons.millisToInstant
 import org.mtransit.android.commons.toMillis
 import kotlin.time.Instant
 
-class StmInfoServiceUpdateStorage(
+class StmInfoServiceUpdateStorage @JvmOverloads constructor(
     context: Context,
+    private val prefix: String? = null,
 ) {
 
     companion object {
@@ -20,24 +21,29 @@ class StmInfoServiceUpdateStorage(
 
     private val prefLcl: SharedPreferences by lazy { PreferenceUtils.getPrefLcl(context.applicationContext) }
 
+    private fun prefKey(key: String) = prefix?.let { "$it:$key" } ?: key
+
     // region service update
 
     @WorkerThread
     fun getServiceUpdateLastUpdate(default: Instant) =
-        prefLcl.getLong(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS, default.toMillis()).millisToInstant()
+        prefLcl.getLong(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS), default.toMillis()).millisToInstant()
 
     @WorkerThread
-    fun saveServiceUpdateLastUpdate(lastUpdate: Instant) {
-        prefLcl.edit { putLong(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS, lastUpdate.toMillis()) }
+    fun saveServiceUpdateLastUpdate(lastUpdate: Instant?) {
+        prefLcl.edit {
+            lastUpdate?.let { putLong(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS), it.toMillis()) }
+                ?: remove(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_MS))
+        }
     }
 
     @WorkerThread
     fun getServiceUpdateLastUpdateCode(default: Int) =
-        prefLcl.getInt(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE, default)
+        prefLcl.getInt(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE), default)
 
     @WorkerThread
     fun saveServiceUpdateLastUpdateCode(code: Int) {
-        prefLcl.edit { putInt(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE, code) }
+        prefLcl.edit { putInt(prefKey(PREF_KEY_SERVICE_UPDATE_LAST_UPDATE_CODE), code) }
     }
 
     // endregion

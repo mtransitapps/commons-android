@@ -5,6 +5,7 @@ import androidx.annotation.VisibleForTesting
 import org.mtransit.android.commons.LocationUtils
 import org.mtransit.android.commons.MTLogK
 import org.mtransit.android.commons.data.Area
+import org.mtransit.android.commons.data.Area.Companion.toAreaValue
 import org.mtransit.android.commons.provider.GTFSProvider
 
 object VehicleLocationProviderUtils : MTLogK.Loggable {
@@ -17,12 +18,29 @@ object VehicleLocationProviderUtils : MTLogK.Loggable {
 
     fun vehicleNearbyAgencyLocation(context: Context, vehicleLat: Float, vehicleLng: Float) =
         vehicleNearbyAgencyLocation(
-            agencyAreaMinLat = GTFSProvider.getAREA_MIN_LAT(context).toDoubleOrNull()?.takeIf { it.isFinite() },
-            agencyAreaMaxLat = GTFSProvider.getAREA_MAX_LAT(context).toDoubleOrNull()?.takeIf { it.isFinite() },
-            agencyAreaMinLng = GTFSProvider.getAREA_MIN_LNG(context).toDoubleOrNull()?.takeIf { it.isFinite() },
-            agencyAreaMaxLng = GTFSProvider.getAREA_MAX_LNG(context).toDoubleOrNull()?.takeIf { it.isFinite() },
-            vehicleLat = vehicleLat.toString().toDoubleOrNull()?.takeIf { it.isFinite() },
-            vehicleLng = vehicleLng.toString().toDoubleOrNull()?.takeIf { it.isFinite() },
+            agencyAreaMinLat = GTFSProvider.getAREA_MIN_LAT(context).toAreaValue(),
+            agencyAreaMaxLat = GTFSProvider.getAREA_MAX_LAT(context).toAreaValue(),
+            agencyAreaMinLng = GTFSProvider.getAREA_MIN_LNG(context).toAreaValue(),
+            agencyAreaMaxLng = GTFSProvider.getAREA_MAX_LNG(context).toAreaValue(),
+            vehicleLat = vehicleLat,
+            vehicleLng = vehicleLng,
+        )
+
+    fun vehicleNearbyAgencyLocation(
+        agencyAreaMinLat: Double?,
+        agencyAreaMaxLat: Double?,
+        agencyAreaMinLng: Double?,
+        agencyAreaMaxLng: Double?,
+        vehicleLat: Float,
+        vehicleLng: Float,
+    ) =
+        vehicleNearbyAgencyLocation(
+            agencyAreaMinLat = agencyAreaMinLat,
+            agencyAreaMaxLat = agencyAreaMaxLat,
+            agencyAreaMinLng = agencyAreaMinLng,
+            agencyAreaMaxLng = agencyAreaMaxLng,
+            vehicleLat = vehicleLat.toString().toAreaValue(),
+            vehicleLng = vehicleLng.toString().toAreaValue(),
             distanceToInMeters = { startLat: Double, startLng: Double, endLat: Double, endLng: Double ->
                 LocationUtils.distanceToInMeters(startLat, startLng, endLat, endLng)
             }

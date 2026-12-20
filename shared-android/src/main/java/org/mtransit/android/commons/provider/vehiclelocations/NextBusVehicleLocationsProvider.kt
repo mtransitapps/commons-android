@@ -10,9 +10,7 @@ import org.mtransit.android.commons.data.Route
 import org.mtransit.android.commons.data.RouteDirection
 import org.mtransit.android.commons.data.RouteDirectionStop
 import org.mtransit.android.commons.provider.NextBusProvider
-import org.mtransit.android.commons.provider.NextBusProvider.getAGENCY_TAG
 import org.mtransit.android.commons.provider.NextBusProvider.getAgencyRouteTagTargetUUID
-import org.mtransit.android.commons.provider.NextBusProvider.isAPPEND_HEAD_SIGN_VALUE_TO_ROUTE_TAG
 import org.mtransit.android.commons.provider.nextbus.api.NextBusApi
 import org.mtransit.android.commons.provider.nextbus.api.VehicleLocationsResponse
 import org.mtransit.android.commons.provider.vehiclelocations.VehicleLocationProvider.Companion.getCachedVehicleLocationsS
@@ -40,7 +38,7 @@ object NextBusVehicleLocationsProvider {
     }
 
     private fun RouteDirectionStop.getTargetUUIDs(provider: NextBusProvider) = buildMap {
-        if (!provider.isAppendHeadSignValueToRouteTag) {
+        if (!provider.config.appendHeadSignValueToRouteTag) {
             put(getAgencyRouteTagTargetUUID(provider.agencyTag, getRouteTag(provider)), route.uuid)
         } else { // STLaval
             put(getAgencyRouteTagTargetUUID(provider.agencyTag, getRouteTag(provider)), routeDirectionUUID)
@@ -48,7 +46,7 @@ object NextBusVehicleLocationsProvider {
     }
 
     private fun RouteDirection.getTargetUUIDs(provider: NextBusProvider) = buildMap {
-        if (!provider.isAppendHeadSignValueToRouteTag) {
+        if (!provider.config.appendHeadSignValueToRouteTag) {
             put(getAgencyRouteTagTargetUUID(provider.agencyTag, getRouteTag(provider)), route.uuid)
         } else { // STLaval
             put(getAgencyRouteTagTargetUUID(provider.agencyTag, getRouteTag(provider)), uuid)
@@ -56,7 +54,7 @@ object NextBusVehicleLocationsProvider {
     }
 
     private fun Route.getTargetUUIDs(provider: NextBusProvider) = buildMap {
-        if (!provider.isAppendHeadSignValueToRouteTag) {
+        if (!provider.config.appendHeadSignValueToRouteTag) {
             put(getAgencyRouteTagTargetUUID(provider.agencyTag, getRouteTag(provider)), uuid)
         } // ELSE // STLaval
     }
@@ -89,18 +87,19 @@ object NextBusVehicleLocationsProvider {
         updateAgencyDataIfRequiredSync(lastUpdateInMs, inFocus)
     }
 
-    @Synchronized
     private fun NextBusProvider.updateAgencyDataIfRequiredSync(lastUpdateInMs: Long, inFocus: Boolean) {
-        val context = requireContextCompat()
-        if (getStorage(context).getVehicleLocationLastUpdateMs(0L) > lastUpdateInMs) return // too late, another thread already updated
-        val nowInMs = TimeUtils.currentTimeMillis()
-        var deleteAllRequired = false
-        if (lastUpdateInMs + vehicleLocationMaxValidityInMs < nowInMs) {
-            deleteAllRequired = true // too old to display
-        }
-        val minUpdateMs = min(vehicleLocationMaxValidityInMs, getVehicleLocationValidityInMs(inFocus))
-        if (deleteAllRequired || lastUpdateInMs + minUpdateMs < nowInMs) {
-            updateAllAgencyDataFromWWW(context, deleteAllRequired) // try to update
+        synchronized(vehicleLocationUpdateLock) {
+            val context = requireContextCompat()
+            if (getStorage(context).getVehicleLocationLastUpdateMs(0L) > lastUpdateInMs) return // too late, another thread already updated
+            val nowInMs = TimeUtils.currentTimeMillis()
+            var deleteAllRequired = false
+            if (lastUpdateInMs + vehicleLocationMaxValidityInMs < nowInMs) {
+                deleteAllRequired = true // too old to display
+            }
+            val minUpdateMs = min(vehicleLocationMaxValidityInMs, getVehicleLocationValidityInMs(inFocus))
+            if (deleteAllRequired || lastUpdateInMs + minUpdateMs < nowInMs) {
+                updateAllAgencyDataFromWWW(context, deleteAllRequired) // try to update
+            }
         }
     }
 
@@ -196,7 +195,20 @@ object NextBusVehicleLocationsProvider {
     ): Set<VehicleLocation>? {
         val vehicleLat = nVehicle.lat?.toFloat() ?: return null
         val vehicleLng = nVehicle.lon?.toFloat() ?: return null
-        if (vehicleNearbyAgencyLocation(context, vehicleLat, vehicleLng) == false) return null
+        val importedConfig = importedConfig
+        val nearbyAgencyLocation = if (importedConfig != null) {
+            vehicleNearbyAgencyLocation(
+                agencyAreaMinLat = importedConfig.areaMinLat,
+                agencyAreaMaxLat = importedConfig.areaMaxLat,
+                agencyAreaMinLng = importedConfig.areaMinLng,
+                agencyAreaMaxLng = importedConfig.areaMaxLng,
+                vehicleLat = vehicleLat,
+                vehicleLng = vehicleLng,
+            )
+        } else {
+            vehicleNearbyAgencyLocation(context, vehicleLat, vehicleLng)
+        }
+        if (nearbyAgencyLocation == false) return null
         val targetUUIDs = parseProviderTargetUUID(nVehicle)?.takeIf { it.isNotBlank() } ?: return null
         return setOf(
             VehicleLocation(
@@ -219,9 +231,6 @@ object NextBusVehicleLocationsProvider {
 
     private fun NextBusProvider.parseProviderTargetUUID(nVehicle: VehicleLocationsResponse.Vehicle) =
         nVehicle.routeTag?.let { getAgencyRouteTagTargetUUID(agencyTag, it) }
-
-    private val NextBusProvider.agencyTag get() = getAGENCY_TAG(requireContextCompat())
-    private val NextBusProvider.isAppendHeadSignValueToRouteTag get() = isAPPEND_HEAD_SIGN_VALUE_TO_ROUTE_TAG(requireContextCompat())
 
     private fun Route.getRouteTag(provider: NextBusProvider) = provider.getRouteTag(this, null)
     private fun RouteDirection.getRouteTag(provider: NextBusProvider) = provider.getRouteTag(this)
