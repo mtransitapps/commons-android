@@ -7,6 +7,7 @@ import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -221,23 +222,73 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 		return staticDbDeployed;
 	}
 
+	@Nullable
+	private Boolean nextDataForInit;
+
+	@Nullable
+	private Boolean prepareForDatabaseOpen() {
+		ensureStaticDbDeployed();
+		return staticDbDeployed ? null : resolveCurrentNextDataForInit();
+	}
+
+	@VisibleForTesting
+	@Nullable
+	protected Boolean resolveCurrentNextDataForInit() {
+		if (!GTFSCurrentNextProvider.hasCurrentData(context)) {
+			return null;
+		}
+		return GTFSCurrentNextProvider.isNextData(context);
+	}
+
+	private boolean isNextDataForInit() {
+		final Boolean resolved = this.nextDataForInit;
+		if (resolved != null) {
+			return resolved;
+		}
+		return GTFSCurrentNextProvider.isNextDataWithoutCheck(context);
+	}
+
+	@VisibleForTesting
+	@NonNull
+	SQLiteDatabase openReadableDatabaseLocked() {
+		return super.getReadableDatabase();
+	}
+
+	@VisibleForTesting
+	@NonNull
+	SQLiteDatabase openWritableDatabaseLocked() {
+		return super.getWritableDatabase();
+	}
+
 	@NonNull
 	@Override
 	public SQLiteDatabase getReadableDatabase() {
-		ensureStaticDbDeployed();
+		final Boolean useNextData = prepareForDatabaseOpen();
 		synchronized (this) {
 			checkNotRetired();
-			return super.getReadableDatabase();
+			this.nextDataForInit = useNextData;
+			final SQLiteDatabase db = openReadableDatabaseLocked();
+			if (isRetired()) {
+				super.close();
+				throw new RetiredDbHelperException();
+			}
+			return db;
 		}
 	}
 
 	@NonNull
 	@Override
 	public SQLiteDatabase getWritableDatabase() {
-		ensureStaticDbDeployed();
+		final Boolean useNextData = prepareForDatabaseOpen();
 		synchronized (this) {
 			checkNotRetired();
-			return super.getWritableDatabase();
+			this.nextDataForInit = useNextData;
+			final SQLiteDatabase db = openWritableDatabaseLocked();
+			if (isRetired()) {
+				super.close();
+				throw new RetiredDbHelperException();
+			}
+			return db;
 		}
 	}
 
@@ -367,7 +418,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getTripIdsFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_schedule_path_ids}; // do not change to avoid breaking compat w/ old modules
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_schedule_path_ids}; // do not change to avoid breaking compat w/ old modules
@@ -382,7 +433,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getTripFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_rts_paths}; // do not change to avoid breaking compat w/ old modules
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_rts_paths}; // do not change to avoid breaking compat w/ old modules
@@ -397,7 +448,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getServiceIdsFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_schedule_service_ids};
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_schedule_service_ids};
@@ -412,7 +463,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getStringsFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_strings};
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_strings};
@@ -427,7 +478,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getServiceDatesFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_schedule_service_dates};
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_schedule_service_dates};
@@ -440,9 +491,10 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	/**
 	 * Override if multiple {@link GTFSProviderDbHelper} implementations in same app.
 	 */
-	private int[] getRouteFiles() {
+	@VisibleForTesting
+	int[] getRouteFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_rts_routes}; // do not change to avoid breaking compat w/ old modules
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_rts_routes}; // do not change to avoid breaking compat w/ old modules
@@ -457,7 +509,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getStopFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_rts_stops}; // do not change to avoid breaking compat w/ old modules
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_rts_stops}; // do not change to avoid breaking compat w/ old modules
@@ -472,7 +524,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getDirectionFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_rts_trips}; // do not change to avoid breaking compat w/ old modules
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_rts_trips}; // do not change to avoid breaking compat w/ old modules
@@ -487,7 +539,7 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	 */
 	private int[] getDirectionStopsFiles() {
 		if (GTFSCurrentNextProvider.hasCurrentData(context)) {
-			if (GTFSCurrentNextProvider.isNextData(context)) {
+			if (isNextDataForInit()) {
 				return new int[]{R.raw.next_gtfs_rts_trip_stops}; // do not change to avoid breaking compat w/ old modules
 			} else { // CURRENT = default
 				return new int[]{R.raw.current_gtfs_rts_trip_stops}; // do not change to avoid breaking compat w/ old modules

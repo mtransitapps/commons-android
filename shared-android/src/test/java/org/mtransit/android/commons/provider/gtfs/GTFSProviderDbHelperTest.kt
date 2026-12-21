@@ -1,18 +1,28 @@
 package org.mtransit.android.commons.provider.gtfs
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Resources
+import android.database.sqlite.SQLiteDatabase
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.spy
 import org.mockito.kotlin.whenever
+import org.mtransit.android.commons.R
+import org.mtransit.android.commons.provider.GTFSProvider
+import org.mtransit.commons.CommonsApp
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -22,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
 private const val TIMEOUT_SECONDS = 5L
 private const val JOIN_TIMEOUT_MS = 5000L
 private const val BLOCKED_WAIT_MS = 150L
+private const val POLL_INTERVAL_MS = 10L
 
 class GTFSProviderDbHelperTest {
 
@@ -29,6 +40,7 @@ class GTFSProviderDbHelperTest {
 
     @Before
     fun setUp() {
+        GTFSCurrentNextProvider.resetForTesting()
         val resources = mock<Resources>()
         whenever(resources.getInteger(any())).thenReturn(1)
         context = mock<Context>()
@@ -251,6 +263,147 @@ class GTFSProviderDbHelperTest {
             assertTrue(dbHelper.isStaticDbDeployed)
             assertTrue(dbHelper.isStaticDbDeployed)
             assertEquals(1, deployCount.get())
+        }
+    }
+
+    @Test
+    fun `legacy initialization during concurrent current-to-next reset does not deadlock`() {
+        val initStarted = CountDownLatch(1)
+        val allowInitContinue = CountDownLatch(1)
+        val deleteStarted = CountDownLatch(1)
+        val initFinished = AtomicBoolean(false)
+        val createSecondHelper = AtomicBoolean(false)
+        val routeFiles = AtomicReference<IntArray>()
+        val readDbResult = AtomicReference<SQLiteDatabase>()
+        val error = AtomicReference<Throwable>()
+        val editor = mock<SharedPreferences.Editor>()
+        whenever(editor.putString(any(), any())).thenReturn(editor)
+        val prefs = mock<SharedPreferences>()
+        whenever(prefs.getString(any(), any())).thenReturn("current")
+        whenever(prefs.edit()).thenReturn(editor)
+        val resources = mock<Resources>()
+        whenever(resources.getInteger(any())).thenReturn(1)
+        whenever(resources.getString(any())).thenReturn("org.mtransit.test.authority")
+        val resetContext = mock<Context>()
+        whenever(resetContext.applicationContext).thenReturn(resetContext)
+        whenever(resetContext.packageName).thenReturn("org.mtransit.test")
+        whenever(resetContext.resources).thenReturn(resources)
+        whenever(resetContext.getSharedPreferences(any(), any())).thenReturn(prefs)
+        whenever(resetContext.databaseList()).thenReturn(arrayOf(GTFSProviderDbHelper.DB_NAME))
+        doAnswer {
+            assertTrue(initFinished.get())
+            deleteStarted.countDown()
+            true
+        }.whenever(resetContext).deleteDatabase(GTFSProviderDbHelper.DB_NAME)
+        val previousIsAndroid = CommonsApp.isAndroid
+        try {
+            val expectedNextDb = mock<SQLiteDatabase>()
+            lateinit var firstHelper: GTFSProviderDbHelper
+            val provider = spy(GTFSProvider())
+            doReturn(resetContext).whenever(provider).requireContextCompat()
+            doAnswer { invocation ->
+                val ctx = invocation.getArgument<Context>(0)
+                if (createSecondHelper.get()) {
+                    object : GTFSProviderDbHelper(ctx) {
+                        override fun deployStaticDb(): Boolean = true
+                        override fun getReadableDatabase(): SQLiteDatabase = expectedNextDb
+                    }
+                } else {
+                    firstHelper = object : GTFSProviderDbHelper(ctx) {
+                        override fun deployStaticDb(): Boolean = false
+                        override fun resolveCurrentNextDataForInit(): Boolean = false
+                        override fun openReadableDatabaseLocked(): SQLiteDatabase {
+                            initStarted.countDown()
+                            assertTrue(allowInitContinue.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                            routeFiles.set(getRouteFiles())
+                            initFinished.set(true)
+                            return mock()
+                        }
+                    }
+                    firstHelper
+                }
+            }.whenever(provider).getNewDbHelper(any())
+            val readerThread = startThread(error) { readDbResult.set(provider.readDB) }
+            assertTrue(initStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            createSecondHelper.set(true)
+            val resetThread = startThread(error) { GTFSProvider.onCurrentNextDataChange(resetContext) }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS)
+            while (!firstHelper.isRetired && System.nanoTime() < deadline) Thread.sleep(POLL_INTERVAL_MS)
+            assertTrue(firstHelper.isRetired)
+            assertFalse(deleteStarted.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
+            assertTrue(resetThread.isAlive)
+            allowInitContinue.countDown()
+            resetThread.join(JOIN_TIMEOUT_MS)
+            readerThread.join(JOIN_TIMEOUT_MS)
+            assertFalse(resetThread.isAlive)
+            assertFalse(readerThread.isAlive)
+            assertNull(error.get())
+            assertEquals(0L, deleteStarted.count)
+            assertArrayEquals(intArrayOf(R.raw.current_gtfs_rts_routes), routeFiles.get())
+            assertSame(expectedNextDb, readDbResult.get())
+        } finally {
+            GTFSProvider.onCurrentNextDataChange(resetContext)
+            GTFSCurrentNextProvider.resetForTesting()
+            CommonsApp.isAndroid = previousIsAndroid
+        }
+    }
+
+    @Test
+    fun `current-to-next transition resolves outside helper monitor before opening legacy database`() {
+        val openedRetiredHelper = AtomicBoolean(false)
+        val createSecondHelper = AtomicBoolean(false)
+        val routeFiles = AtomicReference<IntArray>()
+        val editor = mock<SharedPreferences.Editor>()
+        whenever(editor.putString(any(), any())).thenReturn(editor)
+        val prefs = mock<SharedPreferences>()
+        whenever(prefs.getString(any(), any())).thenReturn("current")
+        whenever(prefs.edit()).thenReturn(editor)
+        val resources = mock<Resources>()
+        whenever(resources.getInteger(any())).thenReturn(1)
+        whenever(resources.getString(any())).thenReturn("org.mtransit.test.authority")
+        val resetContext = mock<Context>()
+        whenever(resetContext.applicationContext).thenReturn(resetContext)
+        whenever(resetContext.packageName).thenReturn("org.mtransit.test")
+        whenever(resetContext.resources).thenReturn(resources)
+        whenever(resetContext.getSharedPreferences(any(), any())).thenReturn(prefs)
+        whenever(resetContext.databaseList()).thenReturn(emptyArray())
+        val previousIsAndroid = CommonsApp.isAndroid
+        try {
+            val expectedNextDb = mock<SQLiteDatabase>()
+            lateinit var firstHelper: GTFSProviderDbHelper
+            val provider = spy(GTFSProvider())
+            doReturn(resetContext).whenever(provider).requireContextCompat()
+            doAnswer { invocation ->
+                val ctx = invocation.getArgument<Context>(0)
+                if (createSecondHelper.get()) {
+                    object : GTFSProviderDbHelper(ctx) {
+                        override fun deployStaticDb(): Boolean = false
+                        override fun openReadableDatabaseLocked(): SQLiteDatabase {
+                            routeFiles.set(getRouteFiles())
+                            return expectedNextDb
+                        }
+                    }
+                } else {
+                    createSecondHelper.set(true)
+                    firstHelper = object : GTFSProviderDbHelper(ctx) {
+                        override fun deployStaticDb(): Boolean = false
+                        override fun openReadableDatabaseLocked(): SQLiteDatabase {
+                            openedRetiredHelper.set(true)
+                            return mock()
+                        }
+                    }
+                    firstHelper
+                }
+            }.whenever(provider).getNewDbHelper(any())
+            val result = provider.readDB
+            assertFalse(openedRetiredHelper.get())
+            assertTrue(firstHelper.isRetired)
+            assertSame(expectedNextDb, result)
+            assertArrayEquals(intArrayOf(R.raw.next_gtfs_rts_routes), routeFiles.get())
+        } finally {
+            GTFSProvider.onCurrentNextDataChange(resetContext)
+            GTFSCurrentNextProvider.resetForTesting()
+            CommonsApp.isAndroid = previousIsAndroid
         }
     }
 

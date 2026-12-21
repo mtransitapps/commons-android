@@ -4,6 +4,7 @@ import android.content.Context;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import org.mtransit.android.commons.MTLog;
 import org.mtransit.android.commons.PreferenceUtils;
@@ -108,6 +109,24 @@ public class GTFSCurrentNextProvider implements MTLog.Loggable {
 	public static boolean isNextData(@NonNull Context context) {
 		checkForNextData(context);
 		return CURRENT_NEXT_DATA_NEXT.equals(getCurrentNextData(context));
+	}
+
+	public static boolean isNextDataWithoutCheck(@NonNull Context context) {
+		final String current = getCurrentNextData(context);
+		if (CURRENT_NEXT_DATA_UNKNOWN.equals(current)) {
+			return hasNextData(context) //
+					&& getCURRENT_LAST_DEPARTURE_IN_SEC(context) < TimeUtils.currentTimeSec();
+		}
+		return CURRENT_NEXT_DATA_NEXT.equals(current);
+	}
+
+	@VisibleForTesting
+	static void resetForTesting() {
+		nextFirstDepartureInSec = null;
+		nextLastDepartureInSec = null;
+		currentFirstDepartureInSec = null;
+		currentLastDepartureInSec = null;
+		currentNextData = null;
 	}
 
 	public static void checkForNextData(@NonNull Context context) {
