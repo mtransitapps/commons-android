@@ -1,6 +1,7 @@
 package org.mtransit.android.commons.provider.gtfs
 
 import android.content.Context
+import android.content.res.Resources
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import org.junit.Assert.assertArrayEquals
@@ -11,17 +12,18 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.mtransit.commons.GTFSCommons
 import org.mtransit.commons.GTFSStaticBundleManifest
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.lang.reflect.Modifier
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.zip.Deflater
@@ -83,17 +85,6 @@ class GTFSStaticDbTest {
         assertTrue(manifestDatesMatch(manifest, 1000, 2000))
         assertFalse(manifestDatesMatch(manifest, 999, 2000))
         assertFalse(manifestDatesMatch(manifest, 1000, 2001))
-    }
-
-    @Test
-    fun `deployIfNeeded is synchronized on GTFSStaticDb`() {
-        val method = GTFSStaticDb::class.java.getDeclaredMethod(
-            "deployIfNeeded",
-            Context::class.java,
-            String::class.java,
-            Int::class.javaPrimitiveType,
-        )
-        assertTrue(Modifier.isSynchronized(method.modifiers))
     }
 
     @Test
@@ -278,5 +269,48 @@ class GTFSStaticDbTest {
         verify(db).execSQL("DROP TABLE IF EXISTS ${GTFSCommons.T_FREQUENCY_ROUTE}")
         verify(db).execSQL("DROP TABLE IF EXISTS ${GTFSCommons.T_STATIC_META}")
         verify(db).execSQL("DROP TABLE IF EXISTS $DEPLOYED_TABLE")
+    }
+
+    @Test
+    fun `publishTargetDbIfValid skips replace after reset invalidates helper`() {
+        val dir = Files.createTempDirectory("gtfs-static-db-test").toFile()
+        try {
+            val resources = mock<Resources>()
+            whenever(resources.getInteger(any())).thenReturn(1)
+            val context = mock<Context>()
+            whenever(context.resources).thenReturn(resources)
+            val target = File(dir, "gtfs_rts.db")
+            val temp = File(dir, "gtfs_rts.db.static.tmp").apply { writeText("new-db") }
+
+            val retiredHelper = GTFSProviderDbHelper(context)
+            GTFSStaticDb.invalidateForReset(retiredHelper, true)
+
+            val stalePublished = GTFSStaticDb.publishTargetDbIfValid({ !retiredHelper.isRetired }) {
+                replaceTargetDb(
+                    temp = temp,
+                    target = target,
+                    recoverTarget = {},
+                    renameFile = { s, d -> Files.move(s.toPath(), d.toPath(), StandardCopyOption.REPLACE_EXISTING) },
+                )
+            }
+            assertFalse(stalePublished)
+            assertFalse(target.exists())
+            assertTrue(temp.exists())
+
+            val freshHelper = GTFSProviderDbHelper(context)
+            val freshPublished = GTFSStaticDb.publishTargetDbIfValid({ !freshHelper.isRetired }) {
+                replaceTargetDb(
+                    temp = temp,
+                    target = target,
+                    recoverTarget = {},
+                    renameFile = { s, d -> Files.move(s.toPath(), d.toPath(), StandardCopyOption.REPLACE_EXISTING) },
+                )
+            }
+            assertTrue(freshPublished)
+            assertEquals("new-db", target.readText())
+            assertFalse(temp.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

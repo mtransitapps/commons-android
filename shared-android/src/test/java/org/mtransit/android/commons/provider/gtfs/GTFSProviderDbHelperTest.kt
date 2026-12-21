@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.res.Resources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -91,6 +93,7 @@ class GTFSProviderDbHelperTest {
         val h1EnteredDeployment = CountDownLatch(1)
         val h2WaitingForDeployment = CountDownLatch(1)
         val h2Closed = AtomicBoolean(false)
+        val h2OpenException = AtomicReference<GTFSProviderDbHelper.RetiredDbHelperException>()
         val error = AtomicReference<Throwable>()
 
         val h2 = object : GTFSProviderDbHelper(context) {
@@ -134,7 +137,11 @@ class GTFSProviderDbHelperTest {
                     firstHelper.readableDatabase
                 }
                 val threadB = startThread(error) {
-                    secondHelper.readableDatabase
+                    try {
+                        secondHelper.readableDatabase
+                    } catch (e: GTFSProviderDbHelper.RetiredDbHelperException) {
+                        h2OpenException.set(e)
+                    }
                 }
 
                 threadA.join(JOIN_TIMEOUT_MS)
@@ -144,7 +151,72 @@ class GTFSProviderDbHelperTest {
                 assertFalse(threadB.isAlive)
                 assertNull(error.get())
                 assertTrue(h2Closed.get())
+                assertNotNull(h2OpenException.get())
             }
+        }
+    }
+
+    @Test
+    fun `reset invalidation during deployment prevents retired helper from publishing or opening`() {
+        val deployCount = AtomicInteger(0)
+        val deployStarted = CountDownLatch(1)
+        val allowDeployFinish = CountDownLatch(1)
+        val published = AtomicBoolean(false)
+        val openException = AtomicReference<GTFSProviderDbHelper.RetiredDbHelperException>()
+        val error = AtomicReference<Throwable>()
+
+        val helper = object : GTFSProviderDbHelper(context) {
+            override fun deployStaticDb(): Boolean {
+                deployCount.incrementAndGet()
+                deployStarted.countDown()
+                assertTrue(allowDeployFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                return GTFSStaticDb.publishTargetDbIfValid({ !isRetired }) {
+                    published.set(true)
+                }
+            }
+        }
+
+        val threadA = startThread(error) {
+            try {
+                helper.readableDatabase
+            } catch (e: GTFSProviderDbHelper.RetiredDbHelperException) {
+                openException.set(e)
+            }
+        }
+        assertTrue(deployStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+
+        GTFSStaticDb.invalidateForReset(helper, true)
+        helper.close()
+        allowDeployFinish.countDown()
+
+        threadA.join(JOIN_TIMEOUT_MS)
+        assertFalse(threadA.isAlive)
+        assertNull(error.get())
+        assertFalse(published.get())
+        assertNotNull(openException.get())
+        assertThrows(GTFSProviderDbHelper.RetiredDbHelperException::class.java) { helper.readableDatabase }
+        assertThrows(GTFSProviderDbHelper.RetiredDbHelperException::class.java) { helper.writableDatabase }
+        assertThrows(GTFSProviderDbHelper.RetiredDbHelperException::class.java) { helper.isStaticDbDeployed }
+        assertEquals(1, deployCount.get())
+    }
+
+    @Test
+    fun `retired helper refuses to open after deployment already completed`() {
+        val deployCount = AtomicInteger(0)
+        val helper = object : GTFSProviderDbHelper(context) {
+            override fun deployStaticDb(): Boolean {
+                deployCount.incrementAndGet()
+                return true
+            }
+        }
+
+        helper.use { dbHelper ->
+            assertTrue(dbHelper.isStaticDbDeployed)
+            GTFSStaticDb.invalidateForReset(dbHelper, true)
+            assertThrows(GTFSProviderDbHelper.RetiredDbHelperException::class.java) { dbHelper.readableDatabase }
+            assertThrows(GTFSProviderDbHelper.RetiredDbHelperException::class.java) { dbHelper.writableDatabase }
+            assertThrows(GTFSProviderDbHelper.RetiredDbHelperException::class.java) { dbHelper.isStaticDbDeployed }
+            assertEquals(1, deployCount.get())
         }
     }
 

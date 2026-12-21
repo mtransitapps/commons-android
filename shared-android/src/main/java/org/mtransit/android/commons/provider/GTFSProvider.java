@@ -71,6 +71,8 @@ public class GTFSProvider extends AgencyProvider implements
 	@NonNull
 	private static final Object DB_RESET_LOCK = new Object();
 
+	private static final int MAX_RETIRED_HELPER_RETRIES = 3;
+
 	@Nullable
 	private static GTFSProviderDbHelper dbHelper;
 
@@ -259,10 +261,11 @@ public class GTFSProvider extends AgencyProvider implements
 					helperToClose = dbHelper;
 					dbHelper = null;
 				}
+				GTFSStaticDb.invalidateForReset(helperToClose, true);
 				if (helperToClose != null) {
 					helperToClose.close();
 				}
-				SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
+				GTFSStaticDb.deleteDbForReset(context, GTFSProviderDbHelper.DB_NAME);
 			}
 		} finally {
 			synchronized (DB_HELPER_LOCK) {
@@ -322,6 +325,7 @@ public class GTFSProvider extends AgencyProvider implements
 			helper = dbHelper;
 		}
 		if (helperToClose != null) {
+			GTFSStaticDb.invalidateForReset(helperToClose, false);
 			try {
 				helperToClose.close();
 			} catch (Exception e) { // fail if locked, will try again later
@@ -339,13 +343,29 @@ public class GTFSProvider extends AgencyProvider implements
 	@NonNull
 	@Override
 	public SQLiteDatabase getReadDB() {
-		return getDBHelper().getReadableDatabase();
+		for (int attempt = 0; ; attempt++) {
+			try {
+				return getDBHelper().getReadableDatabase();
+			} catch (GTFSProviderDbHelper.RetiredDbHelperException e) {
+				if (attempt + 1 >= MAX_RETIRED_HELPER_RETRIES) {
+					throw e;
+				}
+			}
+		}
 	}
 
 	@NonNull
 	@Override
 	public SQLiteDatabase getWriteDB() {
-		return getDBHelper().getWritableDatabase();
+		for (int attempt = 0; ; attempt++) {
+			try {
+				return getDBHelper().getWritableDatabase();
+			} catch (GTFSProviderDbHelper.RetiredDbHelperException e) {
+				if (attempt + 1 >= MAX_RETIRED_HELPER_RETRIES) {
+					throw e;
+				}
+			}
+		}
 	}
 
 	@Override
@@ -465,11 +485,19 @@ public class GTFSProvider extends AgencyProvider implements
 
 	@Nullable
 	private InputStream openStaticPayload(@NonNull String table, long id) {
-		final GTFSProviderDbHelper helper = getDBHelper();
-		if (!helper.isStaticDbDeployed()) {
-			return null;
+		for (int attempt = 0; ; attempt++) {
+			final GTFSProviderDbHelper helper = getDBHelper();
+			try {
+				if (!helper.isStaticDbDeployed()) {
+					return null;
+				}
+				return openStaticPayload(helper.getReadableDatabase(), table, id);
+			} catch (GTFSProviderDbHelper.RetiredDbHelperException e) {
+				if (attempt + 1 >= MAX_RETIRED_HELPER_RETRIES) {
+					throw e;
+				}
+			}
 		}
-		return openStaticPayload(helper.getReadableDatabase(), table, id);
 	}
 
 	@VisibleForTesting

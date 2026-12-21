@@ -21,6 +21,7 @@ import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mtransit.android.commons.provider.gtfs.GTFSProviderDbHelper
+import org.mtransit.android.commons.provider.gtfs.GTFSStaticDb
 import org.mtransit.commons.GTFSCommons
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -428,6 +429,64 @@ class GTFSProviderTest {
 
         assertEquals("static-freq", result)
         verify(provider).openStaticPayload(db, GTFSCommons.T_FREQUENCY_ROUTE, TEST_ROUTE_ID)
+    }
+
+    @Test
+    fun `getReadDB retries with fresh helper when current helper is retired during deployment`() {
+        val deployStarted = CountDownLatch(1)
+        val allowDeployFinish = CountDownLatch(1)
+        val stalePublished = AtomicBoolean(false)
+        val createSecondHelper = AtomicBoolean(false)
+        val readDbResult = AtomicReference<SQLiteDatabase>()
+        val error = AtomicReference<Throwable>()
+
+        val resources = context.resources
+        val deleteContext = mock<Context>()
+        whenever(deleteContext.applicationContext).thenReturn(deleteContext)
+        whenever(deleteContext.resources).thenReturn(resources)
+        whenever(deleteContext.databaseList()).thenReturn(emptyArray())
+
+        val expectedDb = mock<SQLiteDatabase>()
+        lateinit var firstHelper: GTFSProviderDbHelper
+        val provider = spy(GTFSProvider())
+        doReturn(deleteContext).whenever(provider).requireContextCompat()
+        doAnswer { invocation ->
+            val ctx = invocation.getArgument<Context>(0)
+            if (createSecondHelper.get()) {
+                object : GTFSProviderDbHelper(ctx) {
+                    override fun deployStaticDb(): Boolean = true
+                    override fun getReadableDatabase(): SQLiteDatabase = expectedDb
+                }
+            } else {
+                firstHelper = object : GTFSProviderDbHelper(ctx) {
+                    override fun deployStaticDb(): Boolean {
+                        deployStarted.countDown()
+                        assertTrue(allowDeployFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                        return GTFSStaticDb.publishTargetDbIfValid({ !isRetired }) {
+                            stalePublished.set(true)
+                        }
+                    }
+                }
+                firstHelper
+            }
+        }.whenever(provider).getNewDbHelper(any())
+
+        val readerThread = startThread(error) { readDbResult.set(provider.readDB) }
+        assertTrue(deployStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+        createSecondHelper.set(true)
+
+        val resetThread = startThread(error) { GTFSProvider.onCurrentNextDataChange(deleteContext) }
+        resetThread.join(JOIN_TIMEOUT_MS)
+        assertFalse(resetThread.isAlive)
+
+        allowDeployFinish.countDown()
+        readerThread.join(JOIN_TIMEOUT_MS)
+
+        assertFalse(readerThread.isAlive)
+        assertNull(error.get())
+        assertFalse(stalePublished.get())
+        assertSame(expectedDb, readDbResult.get())
+        assertTrue(firstHelper.isRetired)
     }
 
     private fun startThread(

@@ -41,17 +41,19 @@ internal fun deployStaticDbIfNeeded(
     context: Context,
     dbName: String,
     dbVersion: Int,
+    canPublish: () -> Boolean = { true },
 ): GTFSStaticBundleManifest? {
-    if (!FeatureFlags.F_GTFS_STATIC_DB) return null
-    val packagedDb = findPackagedDb(context) ?: return null
+    if (!FeatureFlags.F_GTFS_STATIC_DB || !canPublish()) return null
+    val packagedDb = findPackagedDb(context)?.takeIf { canPublish() } ?: return null
     val manifest = readManifest(context, packagedDb.manifestResourceId) ?: return null
     val target = context.getDatabasePath(dbName)
     return when {
+        !canPublish() -> null
         !isManifestValid(manifest, packagedDb.fileBase) -> null
         !isManifestMatchingResources(context, manifest, packagedDb.fileBase) -> null
-        isDeployed(target, manifest, dbVersion) -> manifest
+        isDeployed(target, manifest, dbVersion) -> manifest.takeIf { canPublish() }
         !ensureDatabaseDirectory(target) -> null
-        else -> deployValidatedDb(context, packagedDb.dbResourceId, target, manifest, dbVersion)
+        else -> deployValidatedDb(context, packagedDb.dbResourceId, target, manifest, dbVersion, canPublish)
     }
 }
 
@@ -108,14 +110,27 @@ private fun deployValidatedDb(
     target: File,
     manifest: GTFSStaticBundleManifest,
     runtimeDbVersion: Int,
+    canPublish: () -> Boolean,
 ): GTFSStaticBundleManifest? {
+    if (!canPublish()) return null
     val temp = File(requireNotNull(target.parentFile), "${target.name}.static.tmp")
     SQLiteDatabase.deleteDatabase(temp)
     return try {
         copyAndValidate(context, resourceId, temp, manifest)
-        prepareDeployedDb(temp, manifest, runtimeDbVersion)
-        replaceTargetDb(temp, target)
-        manifest
+        val published = if (canPublish()) {
+            prepareDeployedDb(temp, manifest, runtimeDbVersion)
+            GTFSStaticDb.publishTargetDbIfValid(canPublish) {
+                replaceTargetDb(temp, target)
+            }
+        } else {
+            false
+        }
+        if (published) {
+            manifest
+        } else {
+            SQLiteDatabase.deleteDatabase(temp)
+            null
+        }
     } catch (e: IOException) {
         deploymentFailed("Cannot deploy packaged GTFS static DB; use legacy raw resources.", e, temp)
         null

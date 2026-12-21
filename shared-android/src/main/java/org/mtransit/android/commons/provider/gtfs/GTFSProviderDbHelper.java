@@ -160,28 +160,64 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 		this.context = context;
 	}
 
+	public static final class RetiredDbHelperException extends IllegalStateException {
+
+		private static final long serialVersionUID = 1L;
+
+		RetiredDbHelperException() {
+			super("GTFSProviderDbHelper has been retired.");
+		}
+	}
+
+	private final long resetGeneration = GTFSStaticDb.getResetGeneration();
+
 	@NonNull
 	private final Object staticDbDeployLock = new Object();
 
+	private volatile boolean retired;
 	private volatile boolean staticDbChecked;
 	private volatile boolean staticDbDeployed;
 
+	void markRetired() {
+		this.retired = true;
+	}
+
+	public boolean isRetired() {
+		return this.retired || GTFSStaticDb.getResetGeneration() != this.resetGeneration;
+	}
+
+	private void checkNotRetired() {
+		if (isRetired()) {
+			throw new RetiredDbHelperException();
+		}
+	}
+
 	private void ensureStaticDbDeployed() {
+		checkNotRetired();
 		if (staticDbChecked) return;
 		synchronized (staticDbDeployLock) {
+			checkNotRetired();
 			if (staticDbChecked) return;
-			staticDbDeployed = deployStaticDb();
+			final boolean deployed = deployStaticDb();
+			checkNotRetired();
+			staticDbDeployed = deployed;
 			staticDbChecked = true;
 		}
 	}
 
 	@VisibleForTesting
-	boolean deployStaticDb() {
-		return GTFSStaticDb.deployIfNeeded(context, DB_NAME, getDbVersion(context)) != null;
+	protected boolean deployStaticDb() {
+		return GTFSStaticDb.deployIfNeeded(
+				context,
+				DB_NAME,
+				getDbVersion(context),
+				() -> !isRetired()
+		) != null;
 	}
 
 	public boolean isStaticDbDeployed() {
 		ensureStaticDbDeployed();
+		checkNotRetired();
 		return staticDbDeployed;
 	}
 
@@ -189,14 +225,26 @@ public class GTFSProviderDbHelper extends MTSQLiteOpenHelper {
 	@Override
 	public SQLiteDatabase getReadableDatabase() {
 		ensureStaticDbDeployed();
-		return super.getReadableDatabase();
+		synchronized (this) {
+			checkNotRetired();
+			return super.getReadableDatabase();
+		}
 	}
 
 	@NonNull
 	@Override
 	public SQLiteDatabase getWritableDatabase() {
 		ensureStaticDbDeployed();
-		return super.getWritableDatabase();
+		synchronized (this) {
+			checkNotRetired();
+			return super.getWritableDatabase();
+		}
+	}
+
+	@Override
+	public synchronized void close() {
+		GTFSStaticDb.invalidateForReset(this, false);
+		super.close();
 	}
 
 	@Override

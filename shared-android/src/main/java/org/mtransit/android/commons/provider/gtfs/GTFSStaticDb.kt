@@ -5,6 +5,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import org.mtransit.android.commons.MTLogK
+import org.mtransit.android.commons.SqlUtils
 import org.mtransit.commons.FeatureFlags
 import org.mtransit.commons.GTFSCommons
 import org.mtransit.commons.GTFSStaticBundleManifest
@@ -22,10 +23,56 @@ object GTFSStaticDb : MTLogK.Loggable {
 
     override fun getLogTag(): String = LOG_TAG
 
+    private val targetDbLock = Any()
+
+    @Volatile
+    private var resetGeneration: Long = 0L
+
+    @JvmStatic
+    fun getResetGeneration(): Long = resetGeneration
+
+    @JvmStatic
+    fun invalidateForReset(helperToRetire: GTFSProviderDbHelper?, advanceGeneration: Boolean) {
+        synchronized(targetDbLock) {
+            if (advanceGeneration) {
+                resetGeneration++
+            }
+            helperToRetire?.markRetired()
+        }
+    }
+
+    @JvmStatic
+    fun deleteDbForReset(context: Context, dbName: String) {
+        synchronized(targetDbLock) {
+            SqlUtils.deleteDb(context, dbName)
+        }
+    }
+
+    internal fun publishTargetDbIfValid(
+        canPublish: () -> Boolean,
+        publish: () -> Unit,
+    ): Boolean = synchronized(targetDbLock) {
+        if (!canPublish()) {
+            false
+        } else {
+            publish()
+            true
+        }
+    }
+
     @JvmStatic
     @Synchronized
-    fun deployIfNeeded(context: Context, dbName: String, dbVersion: Int): GTFSStaticBundleManifest? =
-        deployStaticDbIfNeeded(context, dbName, dbVersion)
+    fun deployIfNeeded(
+        context: Context,
+        dbName: String,
+        dbVersion: Int,
+        canPublish: () -> Boolean = { true },
+    ): GTFSStaticBundleManifest? {
+        val expectedGeneration = resetGeneration
+        return deployStaticDbIfNeeded(context, dbName, dbVersion) {
+            canPublish() && resetGeneration == expectedGeneration
+        }
+    }
 
     @JvmStatic
     fun dropStaticTables(db: SQLiteDatabase) {
