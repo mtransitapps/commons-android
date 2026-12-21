@@ -68,6 +68,9 @@ public class GTFSProvider extends AgencyProvider implements
 	@NonNull
 	private static final Object DB_HELPER_LOCK = new Object();
 
+	@NonNull
+	private static final Object DB_RESET_LOCK = new Object();
+
 	@Nullable
 	private static GTFSProviderDbHelper dbHelper;
 
@@ -246,17 +249,21 @@ public class GTFSProvider extends AgencyProvider implements
 		areaMaxLat = null;
 		areaMinLng = null;
 		areaMaxLng = null;
-		final GTFSProviderDbHelper helperToClose;
 		synchronized (DB_HELPER_LOCK) {
 			activeResetCount++;
-			helperToClose = dbHelper;
-			dbHelper = null;
 		}
 		try {
-			if (helperToClose != null) {
-				helperToClose.close();
+			synchronized (DB_RESET_LOCK) {
+				final GTFSProviderDbHelper helperToClose;
+				synchronized (DB_HELPER_LOCK) {
+					helperToClose = dbHelper;
+					dbHelper = null;
+				}
+				if (helperToClose != null) {
+					helperToClose.close();
+				}
+				SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
 			}
-			SqlUtils.deleteDb(context, GTFSProviderDbHelper.DB_NAME);
 		} finally {
 			synchronized (DB_HELPER_LOCK) {
 				activeResetCount--;

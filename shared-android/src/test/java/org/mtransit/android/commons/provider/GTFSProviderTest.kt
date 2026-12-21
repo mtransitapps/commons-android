@@ -22,6 +22,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mtransit.android.commons.provider.gtfs.GTFSProviderDbHelper
 import org.mtransit.commons.GTFSCommons
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -183,18 +184,43 @@ class GTFSProviderTest {
     }
 
     @Test
-    fun `onCurrentNextDataChange does not hold DB_HELPER_LOCK during close and waits for overlapping resets`() {
+    fun `onCurrentNextDataChange serializes overlapping resets so deleteDb waits for close`() {
         val closeStarted = CountDownLatch(1)
         val allowCloseFinish = CountDownLatch(1)
+        val secondResetStarted = CountDownLatch(1)
+        val deleteStarted = CountDownLatch(1)
+        val secondDeleteStarted = CountDownLatch(1)
+        val allowSecondDeleteFinish = CountDownLatch(1)
         val helperReady = CountDownLatch(1)
+        val closeCompleted = AtomicBoolean(false)
         val createSecondHelper = AtomicBoolean(false)
+        val deleteCount = AtomicInteger(0)
+        val events = Collections.synchronizedList(mutableListOf<String>())
         val thirdThreadHelper = AtomicReference<GTFSProviderDbHelper>()
         val error = AtomicReference<Throwable>()
+
+        val resources = context.resources
+        val deleteContext = mock<Context>()
+        whenever(deleteContext.applicationContext).thenReturn(deleteContext)
+        whenever(deleteContext.resources).thenReturn(resources)
+        whenever(deleteContext.databaseList()).thenReturn(arrayOf(GTFSProviderDbHelper.DB_NAME))
+        doAnswer {
+            assertTrue(closeCompleted.get())
+            val callNumber = deleteCount.incrementAndGet()
+            events.add("delete-$callNumber")
+            if (callNumber == 1) deleteStarted.countDown()
+            if (callNumber == 2) {
+                secondDeleteStarted.countDown()
+                assertTrue(allowSecondDeleteFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            }
+            true
+        }.whenever(deleteContext).deleteDatabase(GTFSProviderDbHelper.DB_NAME)
 
         val provider = spy(GTFSProvider())
         doAnswer { invocation ->
             val ctx = invocation.getArgument<Context>(0)
             if (createSecondHelper.get()) {
+                events.add("new-helper")
                 GTFSProviderDbHelper(ctx)
             } else {
                 object : GTFSProviderDbHelper(ctx) {
@@ -203,38 +229,42 @@ class GTFSProviderTest {
                         closeStarted.countDown()
                         assertTrue(allowCloseFinish.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
                         super.close()
+                        closeCompleted.set(true)
+                        events.add("close-end")
                     }
                 }
             }
         }.whenever(provider).getNewDbHelper(any())
 
-        val firstHelper = provider.getDBHelper(context)
+        val firstHelper = provider.getDBHelper(deleteContext)
         createSecondHelper.set(true)
-
-        val t1 = startThread(error) {
-            GTFSProvider.onCurrentNextDataChange(context)
-        }
+        val t1 = startThread(error) { GTFSProvider.onCurrentNextDataChange(deleteContext) }
         assertTrue(closeStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
-
         val t2 = startThread(error) {
-            GTFSProvider.onCurrentNextDataChange(context)
+            secondResetStarted.countDown()
+            GTFSProvider.onCurrentNextDataChange(deleteContext)
         }
-        t2.join(JOIN_TIMEOUT_MS)
-        assertFalse(t2.isAlive)
-
+        assertTrue(secondResetStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+        assertFalse(deleteStarted.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
+        assertTrue(t2.isAlive)
+        assertEquals(0, deleteCount.get())
         val t3 = startThread(error) {
-            thirdThreadHelper.set(provider.getDBHelper(context))
+            thirdThreadHelper.set(provider.getDBHelper(deleteContext))
             helperReady.countDown()
         }
         assertFalse(helperReady.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
-
         allowCloseFinish.countDown()
+        assertTrue(secondDeleteStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
         t1.join(JOIN_TIMEOUT_MS)
-        t3.join(JOIN_TIMEOUT_MS)
-
         assertFalse(t1.isAlive)
+        assertFalse(helperReady.await(BLOCKED_WAIT_MS, TimeUnit.MILLISECONDS))
+        allowSecondDeleteFinish.countDown()
+        t2.join(JOIN_TIMEOUT_MS)
+        t3.join(JOIN_TIMEOUT_MS)
+        assertFalse(t2.isAlive)
         assertFalse(t3.isAlive)
         assertNull(error.get())
+        assertEquals(listOf("close-end", "delete-1", "delete-2", "new-helper"), events)
         assertNotNull(thirdThreadHelper.get())
         assertNotSame(firstHelper, thirdThreadHelper.get())
     }
